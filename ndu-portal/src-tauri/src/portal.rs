@@ -13,6 +13,9 @@ pub const WELCOME_URL: &str = "https://webportal.ndu.ac.at/scripts/mgrqispi.dll?
 /// „Anmelden“-Knopf aufruft. Nur Notfall, falls der Knopf auf der Startseite fehlt.
 pub const AUTHORIZE_URL: &str = "https://dsf.ndu.ac.at/IdentityServer/connect/authorize?client_id=ClassicWeb&scope=openid%20DSF%20email&response_mode=query&response_type=code&ui_locales=de&redirect_uri=https%3A%2F%2Fwebportal.ndu.ac.at%2Fscripts%2Fmgrqispi.dll%3FAPPNAME%3DCampusNet%26PRGNAME%3DLOGINCHECK%26ARGUMENTS%3D-N000000000000001%2Cids_mode%26ids_mode%3DY";
 
+/// Sitzungsnummer von CampusNet, solange niemand angemeldet ist.
+const ANONYMOUS_SESSION: &str = "-n000000000000001";
+
 pub const PORTAL_HOST: &str = "webportal.ndu.ac.at";
 pub const LOGIN_HOST: &str = "dsf.ndu.ac.at";
 
@@ -88,7 +91,10 @@ pub fn classify(url: &Url) -> Page {
             return Page::Logout;
         }
         let args = query_value(url, "ARGUMENTS").unwrap_or_default().to_ascii_lowercase();
-        if prg == "EXTERNALPAGES" && args.contains("welcome") {
+        // Nur die Startseite OHNE Anmeldung: CampusNet trägt die Sitzung in ARGUMENTS ein, nicht
+        // angemeldet ist das immer -N000000000000001. Angemeldet zeigt dieselbe Seite eine echte
+        // Sitzungsnummer – dort darf die App nicht wieder „Anmelden“ suchen.
+        if prg == "EXTERNALPAGES" && args.starts_with(ANONYMOUS_SESSION) && args.contains("welcome") {
             return Page::Welcome;
         }
         // https://webportal.ndu.ac.at/ ohne Parameter leitet auf die Startseite.
@@ -212,6 +218,15 @@ mod tests {
         assert_eq!(
             classify(&u("https://WEBPORTAL.ndu.ac.at/scripts/mgrqispi.dll?appname=CampusNet&prgname=externalpages&arguments=-N000000000000001,-N000299,-AHomedeWelcome")),
             Page::Welcome
+        );
+    }
+
+    #[test]
+    fn angemeldete_startseite_ist_keine_anmeldeseite() {
+        // Dieselbe Willkommensseite mit echter Sitzung: Du bist drin, nichts klicken.
+        assert_eq!(
+            classify(&u("https://webportal.ndu.ac.at/scripts/mgrqispi.dll?APPNAME=CampusNet&PRGNAME=EXTERNALPAGES&ARGUMENTS=-N599153518766254,-N000299,-AHomedeWelcome")),
+            Page::Portal
         );
     }
 

@@ -28,6 +28,8 @@ PASS = os.environ.get("MOCK_PASS", 'pa$$ "wört"')
 SIMULATE_USER = os.environ.get("MOCK_SIMULATE_USER", "")
 EXPIRE_ONCE = {"left": os.environ.get("MOCK_EXPIRE_ONCE") == "1"}
 LOGOUT_AFTER_HOME = os.environ.get("MOCK_LOGOUT_AFTER_HOME") == "1"
+# Nach dem Login auf die Willkommensseite MIT Sitzung (statt MLSSTART), wie manche CampusNet-Installationen.
+HOME_IS_WELCOME = os.environ.get("MOCK_HOME_IS_WELCOME") == "1"
 
 PORTAL = "https://webportal.ndu.ac.at"
 IDP = "https://dsf.ndu.ac.at"
@@ -133,6 +135,11 @@ class H(BaseHTTPRequestHandler):
 
         if h == "webportal.ndu.ac.at":
             prg = q.get("PRGNAME", "")
+            if prg == "EXTERNALPAGES" and q.get("ARGUMENTS", "").startswith("-N424242"):
+                if self.cookies().get("cnsc") != "sess424242":
+                    return self.send(200, portal_page("Fehler", "<p>Keine Berechtigung</p>"))
+                log("portal_home")
+                return self.send(200, portal_page("Willkommen", "<h1>Willkommen im Webportal, Test Student!</h1>"))
             if u.path == "/" or prg == "EXTERNALPAGES":
                 log("welcome")
                 return self.send(200, WELCOME)
@@ -140,7 +147,9 @@ class H(BaseHTTPRequestHandler):
                 if q.get("code") != "code-ok":
                     return self.send(400, "kein code")
                 log("portal_login_ok")
-                return self.redirect(PORTAL + "/scripts/mgrqispi.dll?APPNAME=CampusNet&PRGNAME=MLSSTART&ARGUMENTS=-N424242,-N000019,",
+                home = ("/scripts/mgrqispi.dll?APPNAME=CampusNet&PRGNAME=EXTERNALPAGES&ARGUMENTS=-N424242,-N000299,-AHomedeWelcome"
+                        if HOME_IS_WELCOME else "/scripts/mgrqispi.dll?APPNAME=CampusNet&PRGNAME=MLSSTART&ARGUMENTS=-N424242,-N000019,")
+                return self.redirect(PORTAL + home,
                                      [("Set-Cookie", "cnsc=sess424242; Path=/; Secure; HttpOnly")])
             if prg == "MLSSTART":
                 if self.cookies().get("cnsc") != "sess424242":
