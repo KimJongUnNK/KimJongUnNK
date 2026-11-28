@@ -10,7 +10,9 @@ const { chromium } = require("playwright");
 const here = path.dirname(fileURLToPath(import.meta.url));
 const LOGIN_JS = readFileSync(path.join(here, "../src-tauri/scripts/login.js"), "utf8");
 // Genau so, wie die App das Skript einsetzt (src-tauri/src/portal.rs, login_script).
-const script = (creds) => `{\nconst NDU_CREDS = ${JSON.stringify(creds)};\n${LOGIN_JS}\n}`;
+const script = (creds, haveSaved = !!creds) =>
+  `{\nconst NDU_CREDS = ${JSON.stringify(creds)};\nconst NDU_HAVE_SAVED = ${haveSaved};\n${LOGIN_JS}\n}`;
+const hintText = () => page.evaluate(() => (document.getElementById("ndu-portal-hint") || {}).textContent || "");
 const CREDS = { username: "62600000", password: "p'a\"ss</script>" };
 
 // Fängt Formular-Absenden und den Aufruf an die App ab.
@@ -70,6 +72,7 @@ for (const [name, form] of Object.entries(variants)) {
   if (/Remember/.test(form)) check(Object.values(sent[0] || {}).includes("true"), "„Angemeldet bleiben“ angehakt");
   check((await page.evaluate(() => window.__saved.length)) === 0, "speichert beim Auto-Login nichts doppelt");
   check(await page.evaluate(() => !!document.getElementById("ndu-portal-overlay")), "zeigt „Anmeldung läuft …“");
+  check((await hintText()) === "", "kein Hinweis beim Auto-Login");
 }
 
 console.log("Fehlermeldung auf der Seite (falsches Passwort)");
@@ -77,12 +80,19 @@ await fresh(`<div class="alert alert-danger"><div class="validation-summary-erro
 await page.addScriptTag({ content: script(CREDS) });
 await page.waitForTimeout(300);
 check((await page.evaluate(() => window.__sent.length)) === 0, "schickt NICHT ab");
+check(/abgelehnt/.test(await hintText()), "erklärt: gespeichertes Passwort abgelehnt, neu eingeben");
+
+console.log("Fehlermeldung nach deiner eigenen Eingabe (nichts gespeichert)");
+await fresh(`<div class="alert alert-danger"><div class="validation-summary-errors"><ul><li>Ungültig</li></ul></div></div>${variants.duende}`);
+await page.addScriptTag({ content: script(null, false) });
+check(/erst nach einem erfolgreichen Login/.test(await hintText()), "erklärt: wird erst nach erfolgreichem Login gespeichert");
 
 console.log("Ohne gespeicherte Daten: merkt sich, was du tippst");
 await fresh(variants.duende);
 await page.addScriptTag({ content: script(null) });
 await page.waitForTimeout(100);
 check((await page.evaluate(() => window.__sent.length)) === 0, "füllt nichts aus");
+check(/einmal an/.test(await hintText()), "Hinweis beim ersten Start");
 await page.fill('input[name="Input.Username"]', " 62600000 ");
 await page.fill('input[name="Input.Password"]', "neu!");
 await page.click('button[value="login"]');

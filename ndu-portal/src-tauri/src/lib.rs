@@ -27,6 +27,9 @@ struct AppState {
     /// macOS meldet am Ende eines Downloads keinen Pfad: hier steht, wohin er ging.
     downloads: Mutex<HashMap<String, PathBuf>>,
     popups: AtomicU32,
+    /// Gerade eingetippte Zugangsdaten. Landen erst im Schlüsselbund, wenn der Login geklappt hat
+    /// (Portal-Seite geladen), damit ein vertipptes Passwort nie gespeichert wird.
+    pending: Mutex<Option<Credentials>>,
 }
 
 fn state<R: Runtime>(app: &AppHandle<R>) -> tauri::State<'_, AppState> {
@@ -39,14 +42,19 @@ fn welcome_url() -> Url {
 
 /// Vom Login-Skript aufgerufen, wenn du deine Daten selbst eingibst und absendest.
 /// Nur die NDU-Login-Seite darf das (siehe capabilities/ndu-login.json), und hier wird es
-/// noch einmal geprüft.
+/// noch einmal geprüft. Gespeichert wird erst, wenn der Login geklappt hat.
 #[tauri::command]
 async fn save_credentials(webview: Webview, username: String, password: String) -> Result<(), String> {
     let url = webview.url().map_err(|e| e.to_string())?;
     if portal::classify(&url) != Page::Login {
         return Err("Zugangsdaten werden nur von der NDU-Login-Seite angenommen.".into());
     }
-    credentials::save(&Credentials { username: username.trim().to_string(), password })
+    let creds = Credentials { username: username.trim().to_string(), password };
+    if creds.username.is_empty() || creds.password.is_empty() {
+        return Err("leere Zugangsdaten".into());
+    }
+    *state(webview.app_handle()).pending.lock().unwrap() = Some(creds);
+    Ok(())
 }
 
 fn open_in_browser<R: Runtime>(app: &AppHandle<R>, url: &Url) {
@@ -63,6 +71,22 @@ fn eval<R: Runtime>(window: &WebviewWindow<R>, js: String) {
 
 fn on_page_loaded<R: Runtime>(window: &WebviewWindow<R>, url: &Url) {
     let page = portal::classify(url);
+    let app = window.app_handle();
+    match page {
+        // Wieder auf dem Login gelandet: Das Eingetippte war falsch, also nicht merken.
+        Page::Login => {
+            state(app).pending.lock().unwrap().take();
+        }
+        // Im Webportal angekommen: Login hat geklappt, jetzt erst in den Schlüsselbund.
+        Page::Portal if url.host_str() == Some(portal::PORTAL_HOST) => {
+            if let Some(creds) = state(app).pending.lock().unwrap().take() {
+                if let Err(e) = credentials::save(&creds) {
+                    eprintln!("Zugangsdaten ließen sich nicht speichern: {e}");
+                }
+            }
+        }
+        _ => {}
+    }
     // Den Schlüsselbund nur auf der Login-Seite fragen.
     let creds = if page == Page::Login { credentials::load() } else { None };
     let action = {
@@ -73,7 +97,8 @@ fn on_page_loaded<R: Runtime>(window: &WebviewWindow<R>, url: &Url) {
     };
     match action {
         Action::Login { autofill } => {
-            eval(window, portal::login_script(if autofill { creds.as_ref() } else { None }));
+            let fill = if autofill { creds.as_ref() } else { None };
+            eval(window, portal::login_script(fill, creds.is_some()));
         }
         Action::ClickAnmelden => eval(window, portal::welcome_script()),
         Action::CheckSession => eval(window, portal::session_script()),

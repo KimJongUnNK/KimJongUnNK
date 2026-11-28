@@ -160,6 +160,21 @@ def main():
         finally:
             r.stop()
 
+        print("1b) Erst vertippt, dann richtig: nur das richtige Passwort wird gemerkt")
+        r = Run("vertippt", crt, key, creds=None, mock_env={"MOCK_SIMULATE_USER": "wrong-then-right"})
+        try:
+            r.check(wait_for(r.log, lambda n: "login_post" in n, 30), "erster (falscher) Versuch abgeschickt")
+            time.sleep(0.8)
+            r.check(not r.creds.exists(), "falsches Passwort wurde NICHT gespeichert")
+            r.check(wait_for(r.log, lambda n: "portal_home" in n, 30), "zweiter Versuch landet im Portal")
+            posts = login_posts(r.log)
+            r.check([p["ok"] for p in posts] == [False, True], f"genau zwei Versuche: falsch, richtig ({[p['ok'] for p in posts]})")
+            time.sleep(1)
+            saved = json.loads(r.creds.read_text()) if r.creds.exists() else {}
+            r.check(saved == {"username": USER, "password": PASS}, "gespeichert ist das richtige Passwort")
+        finally:
+            r.stop()
+
         print("2) Jeder weitere Start: komplett automatisch")
         r = Run("auto_login", crt, key, creds=(USER, PASS))
         try:

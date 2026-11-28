@@ -64,7 +64,28 @@
   );
   const hasError = !!errorBox && (errorBox.textContent || "").trim().length > 0;
 
+  const haveSaved = typeof NDU_HAVE_SAVED !== "undefined" && NDU_HAVE_SAVED === true;
+  const hint = (text) => {
+    const box = document.createElement("div");
+    box.id = "ndu-portal-hint";
+    box.setAttribute(
+      "style",
+      "margin:0 0 16px;padding:12px 14px;border:2px solid #111;background:#faf03c;color:#111;" +
+        "font:500 15px/1.4 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;"
+    );
+    box.textContent = text;
+    const anchor = form || pw;
+    anchor.parentNode.insertBefore(box, anchor);
+  };
+
   if (!creds || !creds.username || !creds.password || hasError) {
+    if (hasError && haveSaved) {
+      hint("NDU Portal: Die NDU hat das gespeicherte Passwort abgelehnt. Gib dein aktuelles Passwort ein. Die App merkt es sich, sobald der Login klappt.");
+    } else if (hasError) {
+      hint("NDU Portal: Benutzername oder Passwort stimmt nicht. Gespeichert wird erst nach einem erfolgreichen Login.");
+    } else if (!haveSaved) {
+      hint("NDU Portal: Melde dich einmal an. Ab dann loggt dich die App automatisch ein.");
+    }
     (user.value ? pw : user).focus();
     return;
   }

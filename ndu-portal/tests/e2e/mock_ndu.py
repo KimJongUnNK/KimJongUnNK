@@ -24,7 +24,8 @@ from urllib.parse import parse_qs, quote, urlencode, urlparse
 CERT, KEY, LOG = sys.argv[1], sys.argv[2], sys.argv[3]
 USER = os.environ.get("MOCK_USER", "62600000")
 PASS = os.environ.get("MOCK_PASS", 'pa$$ "wört"')
-SIMULATE_USER = os.environ.get("MOCK_SIMULATE_USER") == "1"
+# "1": tippt richtig. "wrong-then-right": vertippt sich erst, auf der Fehlerseite dann richtig.
+SIMULATE_USER = os.environ.get("MOCK_SIMULATE_USER", "")
 EXPIRE_ONCE = {"left": os.environ.get("MOCK_EXPIRE_ONCE") == "1"}
 LOGOUT_AFTER_HOME = os.environ.get("MOCK_LOGOUT_AFTER_HOME") == "1"
 
@@ -59,12 +60,17 @@ def login_page(return_url, error=False, username=""):
         err = ('<div class="alert alert-danger"><strong>Error</strong><div class="danger validation-summary-errors">'
                "<ul><li>Ungültiger Benutzername oder Passwort</li></ul></div></div>")
     simulate = ""
-    if SIMULATE_USER and not error:
+    typed = None
+    if SIMULATE_USER == "1" and not error:
+        typed = PASS
+    elif SIMULATE_USER == "wrong-then-right":
+        typed = PASS if error else PASS + "x"
+    if typed is not None:
         # Simuliert einen Menschen: tippt nach kurzer Zeit und schickt das Formular ab.
         simulate = f"""<script>setTimeout(() => {{
   const set = (el, v) => {{ el.value = v; el.dispatchEvent(new Event('input', {{bubbles:true}})); }};
   set(document.getElementById('Input_Username'), {json.dumps(USER)});
-  set(document.getElementById('Input_Password'), {json.dumps(PASS)});
+  set(document.getElementById('Input_Password'), {json.dumps(typed)});
   document.querySelector('button[value=login]').click();
 }}, 1500);</script>"""
     return f"""<!doctype html><html><head><meta charset="utf-8"><title>Login</title></head><body>

@@ -103,13 +103,15 @@ fn js_string(s: &str) -> String {
     serde_json::to_string(s).expect("String lässt sich immer als JSON schreiben")
 }
 
-pub fn login_script(creds: Option<&Credentials>) -> String {
-    let creds = match creds {
+/// `fill`: damit ausfüllen (oder `None`: nur zum Merken beobachten).
+/// `have_saved`: Es sind Daten gespeichert (für den Hinweis, falls die NDU sie ablehnt).
+pub fn login_script(fill: Option<&Credentials>, have_saved: bool) -> String {
+    let creds = match fill {
         Some(c) => serde_json::json!({ "username": c.username, "password": c.password }).to_string(),
         None => "null".into(),
     };
-    // Eigener Block: die Konstante kollidiert nicht, falls das Skript zweimal auf derselben Seite landet.
-    format!("{{\nconst NDU_CREDS = {creds};\n{LOGIN_JS}\n}}")
+    // Eigener Block: die Konstanten kollidieren nicht, falls das Skript zweimal auf derselben Seite landet.
+    format!("{{\nconst NDU_CREDS = {creds};\nconst NDU_HAVE_SAVED = {have_saved};\n{LOGIN_JS}\n}}")
 }
 
 pub fn welcome_script() -> String {
@@ -302,14 +304,15 @@ mod tests {
     #[test]
     fn skripte_maskieren_zugangsdaten() {
         let c = Credentials { username: "62600000".into(), password: "a\"b';</script>\\\n`${x}`".into() };
-        let js = login_script(Some(&c));
+        let js = login_script(Some(&c), true);
         let first = js.lines().nth(1).unwrap();
         let json = first.trim_start_matches("const NDU_CREDS = ").trim_end_matches(';');
         let back: serde_json::Value = serde_json::from_str(json).unwrap();
         assert_eq!(back["password"], c.password);
         assert_eq!(back["username"], c.username);
-        assert!(login_script(None).starts_with("{\nconst NDU_CREDS = null;\n"));
-        assert!(login_script(None).ends_with("\n}"));
+        assert!(js.contains("const NDU_HAVE_SAVED = true;"));
+        assert!(login_script(None, false).starts_with("{\nconst NDU_CREDS = null;\nconst NDU_HAVE_SAVED = false;\n"));
+        assert!(login_script(None, false).ends_with("\n}"));
         assert!(welcome_script().contains("connect/authorize"));
         assert!(session_script().contains("HomedeWelcome"));
     }
