@@ -15,3 +15,5 @@ Das NDU-Webportal als eigene App für Mac und Windows. Du startest die App und b
 - **Windows:** Setup starten. Erscheint „Der Computer wurde durch Windows geschützt“, auf „Weitere Informationen“ und dann „Trotzdem ausführen“ klicken. Die Installation braucht keine Admin-Rechte.
 
 Danach meldest du dich **einmal** ganz normal an. Die App legt deine Zugangsdaten im Schlüsselbund des Systems ab, und ab dann läuft der Login automatisch.
+
+Neue Versionen installiert die App selbst: Sie fragt beim Start, oder du gehst auf **Portal → Nach Updates suchen …**

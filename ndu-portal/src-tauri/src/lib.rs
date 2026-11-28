@@ -2,6 +2,7 @@
 
 mod credentials;
 mod portal;
+mod updater;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -12,6 +13,7 @@ use std::time::Instant;
 use tauri::menu::{MenuBuilder, MenuEvent, MenuItemBuilder, SubmenuBuilder};
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
 use tauri::{AppHandle, Manager, Runtime, Url, Webview, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
 
 use credentials::Credentials;
@@ -252,6 +254,69 @@ fn set_zoom<R: Runtime>(app: &AppHandle<R>, step: i32) {
     }
 }
 
+fn info<R: Runtime>(app: &AppHandle<R>, text: impl Into<String>, kind: MessageDialogKind) {
+    app.dialog().message(text).title("NDU Portal").kind(kind).show(|_| {});
+}
+
+/// Sucht nach einer neuen Version. `interactive`: aus dem Menü (sagt auch „schon aktuell“ und
+/// Fehler); beim Start still, außer es gibt wirklich ein Update.
+fn check_for_updates<R: Runtime>(app: &AppHandle<R>, interactive: bool) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let current = app.package_info().version.to_string();
+        let manifest = match updater::fetch_manifest(updater::MANIFEST_URL) {
+            Ok(m) => m,
+            Err(e) => {
+                if interactive {
+                    info(&app, format!("Update-Prüfung fehlgeschlagen: {e}"), MessageDialogKind::Warning);
+                }
+                return;
+            }
+        };
+        if !updater::is_newer(&manifest.version, &current) {
+            if interactive {
+                info(&app, format!("Du hast die neueste Version ({current})."), MessageDialogKind::Info);
+            }
+            return;
+        }
+        let Some(asset) = updater::platform_asset(&manifest).cloned() else {
+            // Kein Paket für dieses System: Release-Seite öffnen.
+            if interactive {
+                if let Ok(url) = Url::parse(updater::RELEASE_PAGE) {
+                    open_in_browser(&app, &url);
+                }
+            }
+            return;
+        };
+        let new_version = manifest.version.clone();
+        let app2 = app.clone();
+        app.dialog()
+            .message(format!(
+                "Version {new_version} ist da (du hast {current}).\n\nDie App lädt das Update, installiert es und startet neu. Dauert ein paar Sekunden."
+            ))
+            .title("Update verfügbar")
+            .kind(MessageDialogKind::Info)
+            .buttons(MessageDialogButtons::OkCancelCustom("Jetzt aktualisieren".into(), "Später".into()))
+            .show(move |ok| {
+                if ok {
+                    std::thread::spawn(move || install_update(&app2, &asset));
+                }
+            });
+    });
+}
+
+fn install_update<R: Runtime>(app: &AppHandle<R>, asset: &updater::Asset) {
+    let result = updater::download_verified(asset, &updater::work_dir()).and_then(|file| updater::install(&file));
+    match result {
+        Ok(()) => app.exit(0),
+        Err(e) => info(
+            app,
+            format!("Update fehlgeschlagen: {e}\n\nDu kannst die neue Version auch selbst laden: {}", updater::RELEASE_PAGE),
+            MessageDialogKind::Error,
+        ),
+    }
+}
+
 fn on_menu<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
     let window = focused_window(app);
     match event.id().as_ref() {
@@ -277,6 +342,7 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
             }
         }
         "forget" => forget_login(app),
+        "update" => check_for_updates(app, true),
         "zoom_in" => set_zoom(app, 1),
         "zoom_out" => set_zoom(app, -1),
         "zoom_reset" => set_zoom(app, 0),
@@ -294,6 +360,8 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu::Menu
         .item(&item("forward", "Vorwärts", "CmdOrCtrl+]")?)
         .separator()
         .item(&item("browser", "Im Browser öffnen", "CmdOrCtrl+Shift+O")?)
+        .separator()
+        .item(&MenuItemBuilder::with_id("update", "Nach Updates suchen …").build(app)?)
         .separator()
         .item(&MenuItemBuilder::with_id("forget", "Abmelden und Zugangsdaten vergessen").build(app)?)
         .build()?;
@@ -347,6 +415,11 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu::Menu
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let context = tauri::generate_context!();
+    if std::env::args().any(|a| a == "--version") {
+        println!("NDU Portal {}", context.package_info().version);
+        return;
+    }
     tauri::Builder::default()
         // Muss als erstes Plugin kommen: zweiter Start holt nur das offene Fenster nach vorn.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -357,6 +430,7 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_filter(|label| label == MAIN)
@@ -367,7 +441,14 @@ pub fn run() {
         .menu(|app| build_menu(app))
         .on_menu_event(on_menu)
         .setup(|app| {
+            updater::cleanup();
             build_window(app.handle(), MAIN, welcome_url())?;
+            // Kurz nach dem Start still nach Updates schauen.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(4));
+                check_for_updates(&handle, false);
+            });
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -380,7 +461,7 @@ pub fn run() {
                 }
             }
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("NDU Portal ließ sich nicht starten")
         .run(|_app, _event| {
             #[cfg(target_os = "macos")]

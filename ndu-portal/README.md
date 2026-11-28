@@ -24,6 +24,8 @@ App startet ─► Webportal-Startseite ─► klickt „Anmelden“ ─► dsf.
 - **Sitzung abgelaufen**: Die App merkt das und meldet dich von selbst neu an.
 - **Selbst abgemeldet**: Die App meldet dich nicht sofort wieder an. „Anmelden“ klicken oder ⌘⇧H drücken, dann bist du wieder drin.
 - **Fremde Links** (Facebook, Moodle-Links nach außen …) öffnen im normalen Browser. **Downloads** landen in „Downloads“ und gehen direkt auf.
+- **Updates:** Beim Start schaut die App still nach einer neuen Version und fragt dich, falls es eine gibt. Manuell geht das über **Portal → Nach Updates suchen …**. Die App lädt das Update aus dem GitHub-Release, prüft die SHA-256-Prüfsumme, installiert und startet neu. Auf dem Mac taucht dabei keine Gatekeeper-Warnung mehr auf.
+- **Passwort gespeichert wird erst nach erfolgreichem Login.** Ein vertipptes Passwort landet also nie im Schlüsselbund.
 - **Mac:** Fenster schließen blendet die App nur aus. Ein Klick aufs Dock-Icon holt sie angemeldet zurück. Beenden mit ⌘Q.
 
 ## Menü „Portal“
@@ -35,6 +37,7 @@ App startet ─► Webportal-Startseite ─► klickt „Anmelden“ ─► dsf.
 | Zurück / Vorwärts | ⌘[ / ⌘] | Strg+[ / Strg+] |
 | Aktuelle Seite im Browser öffnen | ⌘⇧O | Strg+Umschalt+O |
 | Vergrößern / Verkleinern / Original | ⌘= / ⌘- / ⌘0 | Strg+= / Strg+- / Strg+0 |
+| Nach Updates suchen | Menü | Menü |
 | Abmelden und Zugangsdaten vergessen | Menü | Menü |
 
 ## Aufbau
@@ -43,6 +46,7 @@ App startet ─► Webportal-Startseite ─► klickt „Anmelden“ ─► dsf.
 |---|---|
 | `src-tauri/src/portal.rs` | Welche Seite ist welche, wann wird ausgefüllt, Schutz gegen Endlosschleifen (mit Tests) |
 | `src-tauri/src/credentials.rs` | Schlüsselbund (`keyring`) |
+| `src-tauri/src/updater.rs` | Updates: `latest.json` aus dem Release, Download mit Prüfsumme, Installation |
 | `src-tauri/src/lib.rs` | Fenster, Menü, Downloads, Links nach außen |
 | `src-tauri/scripts/login.js` | Füllt den Login aus bzw. merkt sich, was du tippst |
 | `src-tauri/scripts/welcome.js` | Klickt „Anmelden“ auf der Startseite |
