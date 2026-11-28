@@ -1,0 +1,154 @@
+# NDU Portal: testet die App und baut sie für macOS (Apple Silicon + Intel) und Windows.
+# Auf main landen die Downloads im Release "ndu-portal".
+name: ndu-portal
+
+on:
+  push:
+    branches: [main]
+    paths: ["ndu-portal/**", ".github/workflows/ndu-portal.yml"]
+  pull_request:
+    paths: ["ndu-portal/**", ".github/workflows/ndu-portal.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ndu-portal-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  TAURI_CLI: "@tauri-apps/cli@2.12.4"
+  PLAYWRIGHT: "playwright@1.63.0"
+  TAG: ndu-portal
+  # Jede Version bekommt eine eigene Nummer; die App vergleicht sie für Updates.
+  VERSION: "1.0.${{ github.run_number }}"
+
+jobs:
+  test:
+    name: Tests (Rust, Login-Skript, End-to-End)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: ndu-portal
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pakete für WebKitGTK
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev \
+            libsoup-3.0-dev libdbus-1-dev libssl-dev xvfb xauth dbus
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ndu-portal/src-tauri
+      - name: Rust-Tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+      - name: Login-Skript gegen IdentityServer-Varianten
+        run: |
+          npm install --no-save --no-package-lock "$PLAYWRIGHT"
+          npx playwright install --with-deps chromium
+          node tests/login-script.test.mjs
+      - name: End-to-End (echte App gegen nachgebautes Portal)
+        run: |
+          cargo build --manifest-path src-tauri/Cargo.toml
+          sudo -E env "PATH=$PATH" python3 tests/e2e/run_e2e.py
+
+  build:
+    name: Bauen ${{ matrix.name }}
+    needs: test
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            name: macOS
+            args: --target universal-apple-darwin --bundles app,dmg
+          - os: windows-latest
+            name: Windows
+            args: --bundles nsis
+    defaults:
+      run:
+        shell: bash
+        working-directory: ndu-portal
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Rust
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          if [ "$RUNNER_OS" = macOS ]; then rustup target add aarch64-apple-darwin x86_64-apple-darwin; fi
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ndu-portal/src-tauri
+          key: ${{ matrix.name }}
+      - name: Bauen
+        run: npx --yes "$TAURI_CLI" build ${{ matrix.args }} --config "{\"version\":\"$VERSION\"}"
+      - name: Paket (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          B=src-tauri/target/universal-apple-darwin/release/bundle
+          codesign --verify --deep --strict --verbose=2 "$B/macos/NDU Portal.app"
+          lipo -archs "$B/macos/NDU Portal.app/Contents/MacOS/ndu-portal"
+          "$B/macos/NDU Portal.app/Contents/MacOS/ndu-portal" --version | tee /dev/stderr | grep -qx "NDU Portal $VERSION"
+          mkdir -p out
+          cp "$B"/dmg/*.dmg out/NDU-Portal-macOS.dmg
+          (cd "$B/macos" && ditto -c -k --keepParent "NDU Portal.app" "$GITHUB_WORKSPACE/ndu-portal/out/NDU-Portal-macOS.zip")
+          ls -la out
+      - name: Paket (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          cp src-tauri/target/release/bundle/nsis/*-setup.exe out/NDU-Portal-Windows-Setup.exe
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ndu-portal-${{ matrix.name }}
+          path: ndu-portal/out/*
+
+  release:
+    name: Release aktualisieren
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dl
+          merge-multiple: true
+      - name: Downloads austauschen, Update-Info schreiben
+        run: |
+          set -euo pipefail
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+          for f in NDU-Portal-macOS.zip NDU-Portal-macOS.dmg NDU-Portal-Windows-Setup.exe; do
+            test -f "dl/$f" || { echo "::error::$f fehlt"; exit 1; }
+          done
+          jq -n --arg v "$VERSION" --arg base "$base" \
+            --arg mac "$(sha256sum dl/NDU-Portal-macOS.zip | cut -d' ' -f1)" \
+            --arg win "$(sha256sum dl/NDU-Portal-Windows-Setup.exe | cut -d' ' -f1)" \
+            '{version: $v,
+              macos: {url: "\($base)/NDU-Portal-macOS.zip", sha256: $mac},
+              windows: {url: "\($base)/NDU-Portal-Windows-Setup.exe", sha256: $win}}' > latest.json
+          cat latest.json
+          { cat ndu-portal/RELEASE.md; echo; echo "**Version $VERSION**, gebaut am $(date -u +%d.%m.%Y). Die App sucht beim Start selbst nach Updates (Menü Portal → Nach Updates suchen …)."; } > notes.md
+          title="NDU Portal $VERSION – Webportal-App mit Auto-Login (inoffiziell)"
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "$title" --notes-file notes.md --latest=false
+          fi
+          # Erst die Dateien, zuletzt latest.json: Die App sieht eine neue Version erst, wenn alles da ist.
+          gh release upload "$TAG" dl/* --clobber
+          gh release upload "$TAG" latest.json --clobber
+          gh release edit "$TAG" --title "$title" --notes-file notes.md
