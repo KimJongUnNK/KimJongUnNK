@@ -186,6 +186,17 @@ def main():
         finally:
             r.stop()
 
+        print("2b) Nach dem Login wieder die Willkommensseite (mit Sitzung): App bleibt ruhig")
+        r = Run("startseite_mit_sitzung", crt, key, creds=(USER, PASS), mock_env={"MOCK_HOME_IS_WELCOME": "1"})
+        try:
+            r.check(wait_for(r.log, lambda n: "portal_home" in n, 30), "landet im Portal")
+            time.sleep(6)
+            n = names(r.log)
+            r.check(n.count("portal_home") == 1 and n.count("welcome") == 1 and n.count("authorize_silent") == 0,
+                    f"keine Schleife: klickt nicht erneut „Anmelden“ ({n})")
+        finally:
+            r.stop()
+
         print("3) Falsches gespeichertes Passwort: genau ein Versuch, keine Schleife")
         r = Run("falsches_passwort", crt, key, creds=(USER, "falsch"))
         try:
