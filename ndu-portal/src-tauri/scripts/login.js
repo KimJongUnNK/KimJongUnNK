@@ -57,11 +57,12 @@
 
   const style = document.createElement("style");
   style.textContent = `
-    #ndu-portal-panel { position: fixed; top: 190px; right: 24px; width: 300px; z-index: 2147483000;
-      background: #fff; color: #111; border: 2px solid #111; padding: 16px 16px 14px;
+    #ndu-portal-panel { position: absolute; top: 0; left: 0; width: 300px; z-index: 2147483000;
+      background: #fff; color: #111; border: 1px solid #111; padding: 0;
       font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; box-sizing: border-box; }
     #ndu-portal-panel * { box-sizing: border-box; font-family: inherit; }
-    #ndu-portal-panel h2 { margin: 0 0 12px; padding: 0; font-size: 15px; font-weight: 700; background: none; }
+    #ndu-portal-panel .head { margin: 0; padding: 12px 16px; font-size: 18px; font-weight: 500; background: #ffed00; color: #111; }
+    #ndu-portal-panel .body { padding: 16px; }
     #ndu-portal-panel label { display: block; font-size: 13px; line-height: 1.3; font-weight: 600; margin: 10px 0 4px; color: #111; }
     #ndu-portal-panel p { margin: 0; }
     #ndu-portal-panel .row { display: flex; gap: 6px; }
@@ -74,16 +75,25 @@
     #ndu-portal-panel .note { margin: 10px 0 0; font-size: 12px; color: #444; }
     #ndu-portal-panel .warn { margin: 0 0 10px; padding: 8px 10px; background: #faf03c; font-size: 13px; }
     #ndu-portal-panel .status { min-height: 1.2em; margin-top: 8px; font-size: 13px; font-weight: 600; }
-    @media (max-width: 1180px) {
-      #ndu-portal-panel { position: static; width: auto; max-width: 780px; margin: 16px auto; }
-    }`;
+    @media (prefers-color-scheme: dark) {
+      #ndu-portal-panel { background: #1d1d1d; color: #ececec; border-color: #ececec; }
+      #ndu-portal-panel label { color: #ececec; }
+      #ndu-portal-panel input { background: #0e0e0e; color: #ececec; border-color: #8a8a8a; }
+      #ndu-portal-panel button.ghost { background: #0e0e0e; color: #ececec; border-color: #8a8a8a; }
+      #ndu-portal-panel .save { background: #ececec; color: #111; border-color: #ececec; }
+      #ndu-portal-panel .note { color: #a8a8a8; }
+      #ndu-portal-panel .warn { color: #111; }
+    }
+    #ndu-portal-panel.below { position: static; width: auto; margin: 16px 0; }`;
   (document.head || document.documentElement).appendChild(style);
 
   const panel = document.createElement("section");
   panel.id = "ndu-portal-panel";
+  panel.setAttribute("data-ndu-dark-skip", ""); // eigene dunkle Farben (oben) + Umriss der Box
   panel.setAttribute("aria-label", "NDU Portal – Zugangsdaten");
   panel.innerHTML = `
-    <h2>NDU Portal · Zugangsdaten</h2>
+    <div class="head">Zugangsdaten</div>
+    <div class="body">
     <p class="warn" hidden></p>
     <label for="ndu-portal-user">Benutzername</label>
     <div class="row">
@@ -98,7 +108,8 @@
     </div>
     <button type="button" class="save" data-save>Speichern</button>
     <div class="status" role="status"></div>
-    <p class="note">Nichts wird automatisch eingesetzt oder abgeschickt. Kopieren, links einfügen (⌘V), selbst auf „Login“ klicken.</p>`;
+    <p class="note">Nichts wird automatisch eingesetzt oder abgeschickt. Kopieren, links einfügen (⌘V), selbst auf „Login“ klicken.</p>
+    </div>`;
 
   const userField = panel.querySelector("#ndu-portal-user");
   const passField = panel.querySelector("#ndu-portal-pass");
@@ -172,5 +183,78 @@
     }
   });
 
-  (document.body || document.documentElement).appendChild(panel);
+  // Oben bündig mit der Login-Box („Lokaler Login“), rechts daneben. Zu wenig Platz → darunter.
+  const GAP = 32;
+  const WIDTH = 300;
+  const anchorBox = () => {
+    if (!form) return null;
+    // Die umgebende Box: erstes Elternteil mit sichtbarem Rahmen, sonst das Formular selbst.
+    for (let n = form; n && n !== document.body; n = n.parentElement) {
+      if (parseFloat(getComputedStyle(n).borderTopWidth) > 0 && n.getBoundingClientRect().width < window.innerWidth * 0.9) return n;
+    }
+    return form;
+  };
+  // Gleicher Umriss wie die Login-Box: Rahmen, Ecken, Schrift, Titelleiste und Innenabstand
+  // werden von der Seite übernommen (bleibt gleich, auch wenn die NDU ihr Design ändert).
+  const head = panel.querySelector(".head");
+  const inner = panel.querySelector(".body");
+  const copyStyle = (from, to, props) => {
+    const cs = getComputedStyle(from);
+    for (const p of props) to.style.setProperty(p, cs.getPropertyValue(p), "important");
+  };
+  const BORDER = ["border-top-width", "border-right-width", "border-bottom-width", "border-left-width",
+    "border-top-style", "border-right-style", "border-bottom-style", "border-left-style",
+    "border-top-color", "border-right-color", "border-bottom-color", "border-left-color",
+    "border-top-left-radius", "border-top-right-radius", "border-bottom-left-radius", "border-bottom-right-radius",
+    "font-family"];
+  const HEAD = ["background-color", "color", "font-family", "font-size", "font-weight", "line-height",
+    "padding-top", "padding-right", "padding-bottom", "padding-left", "letter-spacing",
+    "border-bottom-width", "border-bottom-style", "border-bottom-color"];
+  const opaque = (el) => {
+    // "rgb(r, g, b)" ist deckend, bei "rgba(r, g, b, a)" zählt a.
+    const nums = (getComputedStyle(el).backgroundColor || "").match(/[\d.]+/g);
+    return !!nums && nums.length >= 3 && (nums.length < 4 || +nums[3] > 0.5);
+  };
+  const lookLike = (box) => {
+    copyStyle(box, panel, BORDER);
+    // Titelleiste: erstes Kind der Box mit eigener Hintergrundfarbe (bei der NDU der gelbe Balken).
+    const bar = Array.from(box.children).find((c) => c !== form && !c.contains(form) && opaque(c));
+    if (bar) copyStyle(bar, head, HEAD);
+    // Innenabstand: der Bereich, in dem das Formular steckt.
+    const body = Array.from(box.children).find((c) => c.contains(form));
+    if (body && body !== form) copyStyle(body, inner, ["padding-top", "padding-right", "padding-bottom", "padding-left"]);
+  };
+
+  const place = () => {
+    const box = anchorBox();
+    if (box && box !== form) lookLike(box);
+    if (!box) {
+      panel.classList.remove("below");
+      panel.style.top = `${window.scrollY + 190}px`;
+      panel.style.left = `${Math.max(16, document.documentElement.clientWidth - WIDTH - 24)}px`;
+      if (!panel.isConnected) document.body.appendChild(panel);
+      return;
+    }
+    const r = box.getBoundingClientRect();
+    const room = document.documentElement.clientWidth - r.right - GAP - 16;
+    if (room >= WIDTH) {
+      panel.classList.remove("below");
+      panel.style.minHeight = box !== form ? `${r.height}px` : "";
+      panel.style.top = `${r.top + window.scrollY}px`;
+      panel.style.left = `${r.right + window.scrollX + GAP}px`;
+      if (panel.parentElement !== document.body) document.body.appendChild(panel);
+    } else {
+      panel.classList.add("below");
+      panel.style.minHeight = "";
+      panel.style.top = "";
+      panel.style.left = "";
+      if (panel.previousElementSibling !== box) box.insertAdjacentElement("afterend", panel);
+    }
+  };
+  place();
+  window.addEventListener("resize", place);
+  // Hell/Dunkel gewechselt: Farben der Box neu übernehmen (nachdem dark.js umgefärbt hat).
+  const scheme = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)");
+  if (scheme && scheme.addEventListener) scheme.addEventListener("change", () => requestAnimationFrame(place));
+  window.addEventListener("load", place);
 })();

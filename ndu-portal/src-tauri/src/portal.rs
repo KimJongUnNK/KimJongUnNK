@@ -17,6 +17,9 @@ pub const LOGIN_HOST: &str = "dsf.ndu.ac.at";
 
 const LOGIN_JS: &str = include_str!("../scripts/login.js");
 const SESSION_JS: &str = include_str!("../scripts/session.js");
+/// Dunkelmodus für die NDU-Seiten. Läuft auf jeder Seite beim Laden und greift nur, wenn das
+/// Fenster dunkel ist (Darstellung → Dunkel / Wie System).
+pub const DARK_JS: &str = include_str!("../scripts/dark.js");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {

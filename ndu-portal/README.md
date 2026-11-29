@@ -16,7 +16,8 @@ App startet ─► Webportal-Startseite ─► du klickst „Anmelden“ ─► 
 ```
 
 - **Nichts passiert automatisch.** Die App setzt nie selbst etwas ins Login-Formular und schickt nie selbst ab. Automatische Versuche haben das NDU-Konto sperren lassen.
-- **Kasten rechts auf der Login-Seite:** Benutzername und Passwort, je mit „Kopieren“-Knopf, das Passwort verdeckt (👁 zeigt es). Eintragen und „Speichern“ legt die Daten in den Schlüsselbund. Schmale Fenster zeigen den Kasten unter dem Formular.
+- **Kasten rechts neben der Login-Box** (oben bündig): Benutzername und Passwort, je mit „Kopieren“-Knopf, das Passwort verdeckt (👁 zeigt es). Eintragen und „Speichern“ legt die Daten in den Schlüsselbund. Ist das Fenster zu schmal, steht der Kasten unter der Login-Box.
+- **Dunkelmodus:** Darstellung → **Hell / Dunkel / Wie System** (wird gespeichert). Die NDU-Seiten werden dabei umgefärbt: helle Flächen dunkel, Schrift hell, das NDU-Gelb bleibt exakt gelb. Wechselt macOS/Windows zwischen hell und dunkel, schaltet die App bei „Wie System“ live mit.
 - **Merken nach erfolgreichem Login:** Meldest du dich mit selbst eingefügten Daten an und kommst ins Portal, merkt sich die App sie für den Kasten.
 - **Zugangsdaten** liegen nur im Schlüsselbund des Systems: auf dem Mac in der App „Schlüsselbundverwaltung“ unter „NDU Portal“, unter Windows in der Anmeldeinformationsverwaltung. Sie stehen nie in einer Datei, nie im Code und gehen an keinen anderen Server als `dsf.ndu.ac.at`.
 - **Nur die NDU-Login-Seite** darf der App Daten übergeben, geregelt in [`capabilities/ndu-login.json`](src-tauri/capabilities/ndu-login.json). Der Rust-Code prüft das zusätzlich noch einmal.
@@ -37,6 +38,7 @@ App startet ─► Webportal-Startseite ─► du klickst „Anmelden“ ─► 
 | Neu laden | ⌘R | Strg+R |
 | Zurück / Vorwärts | ⌘[ / ⌘] | Strg+[ / Strg+] |
 | Aktuelle Seite im Browser öffnen | ⌘⇧O | Strg+Umschalt+O |
+| Hell / Dunkel / Wie System | Darstellung | Darstellung |
 | Vergrößern / Verkleinern / Original | ⌘= / ⌘- / ⌘0 | Strg+= / Strg+- / Strg+0 |
 | Nach Updates suchen | Menü | Menü |
 | Abmelden und Zugangsdaten vergessen | Menü | Menü |
@@ -50,6 +52,8 @@ App startet ─► Webportal-Startseite ─► du klickst „Anmelden“ ─► 
 | `src-tauri/src/updater.rs` | Updates: `latest.json` aus dem Release, Download mit Prüfsumme, Installation |
 | `src-tauri/src/lib.rs` | Fenster, Menü, Downloads, Links nach außen |
 | `src-tauri/scripts/login.js` | Kasten mit Zugangsdaten zum Kopieren; merkt sich, was du selbst abschickst |
+| `src-tauri/scripts/dark.js` | Dunkelmodus für die NDU-Seiten |
+| `src-tauri/src/settings.rs` | Einstellungen (Hell / Dunkel / Wie System) |
 | `src-tauri/scripts/session.js` | Erkennt „Sitzung abgelaufen“ |
 
 Gebaut mit [Tauri 2](https://tauri.app) (Rust). Die App nutzt die eingebaute Web-Engine des Systems (WebKit auf dem Mac, WebView2 unter Windows) und ist deshalb nur ca. 6 MB groß.
@@ -59,7 +63,8 @@ Gebaut mit [Tauri 2](https://tauri.app) (Rust). Die App nutzt die eingebaute Web
 ```bash
 cd ndu-portal
 cargo test --manifest-path src-tauri/Cargo.toml          # Logik
-node tests/login-script.test.mjs                         # Login-Skript gegen 4 Varianten des Login-Formulars (Playwright)
+node tests/login-script.test.mjs                         # Kasten: Kopieren, nie absenden, Speichern, Position (Playwright)
+node tests/dark.test.mjs                                 # Dunkelmodus: Gelb bleibt gelb, live hin- und zurückschalten
 cargo build --manifest-path src-tauri/Cargo.toml
 sudo python3 tests/e2e/run_e2e.py                        # echte App (Linux, Xvfb) gegen nachgebautes NDU-Portal über HTTPS
 ```

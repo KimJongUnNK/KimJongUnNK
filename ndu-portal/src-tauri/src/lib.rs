@@ -2,6 +2,7 @@
 
 mod credentials;
 mod portal;
+mod settings;
 mod updater;
 
 use std::collections::HashMap;
@@ -9,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 
-use tauri::menu::{MenuBuilder, MenuEvent, MenuItemBuilder, SubmenuBuilder};
+use tauri::menu::{CheckMenuItemBuilder, MenuBuilder, MenuEvent, MenuItemBuilder, SubmenuBuilder};
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
 use tauri::{AppHandle, Manager, Runtime, Url, Webview, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
@@ -194,7 +195,8 @@ fn build_window<R: Runtime>(app: &AppHandle<R>, label: &str, url: Url) -> tauri:
                 NewWindowResponse::Deny
             }
         })
-        .on_download(on_download);
+        .on_download(on_download)
+        .initialization_script(portal::DARK_JS);
 
     if is_main {
         builder = builder.on_page_load(|window, payload| {
@@ -352,7 +354,38 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
         "zoom_in" => set_zoom(app, 1),
         "zoom_out" => set_zoom(app, -1),
         "zoom_reset" => set_zoom(app, 0),
-        _ => {}
+        id => {
+            if let Some(appearance) = settings::Appearance::from_menu_id(id) {
+                set_appearance(app, appearance);
+            }
+        }
+    }
+}
+
+fn settings_path<R: Runtime>(app: &AppHandle<R>) -> PathBuf {
+    app.path()
+        .app_config_dir()
+        .unwrap_or_else(|_| std::env::temp_dir().join("ndu-portal"))
+        .join("settings.json")
+}
+
+/// Hell / Dunkel / Wie System: gilt sofort für Fenster und Seiten (die NDU-Seiten folgen über
+/// prefers-color-scheme, siehe scripts/dark.js) und wird gespeichert.
+fn set_appearance<R: Runtime>(app: &AppHandle<R>, appearance: settings::Appearance) {
+    app.set_theme(appearance.theme());
+    let path = settings_path(app);
+    let mut s = settings::load(&path);
+    s.appearance = appearance;
+    if let Err(e) = settings::save(&path, &s) {
+        eprintln!("Einstellung ließ sich nicht speichern: {e}");
+    }
+    // Häkchen im Menü: genau eins.
+    if let Some(view) = app.menu().and_then(|m| m.get("view")).and_then(|k| k.as_submenu().cloned()) {
+        for a in [settings::Appearance::System, settings::Appearance::Light, settings::Appearance::Dark] {
+            if let Some(item) = view.get(a.menu_id()).and_then(|k| k.as_check_menuitem().cloned()) {
+                let _ = item.set_checked(a == appearance);
+            }
+        }
     }
 }
 
@@ -382,7 +415,15 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu::Menu
         .select_all_with_text("Alles auswählen")
         .build()?;
 
-    let view_menu = SubmenuBuilder::new(app, "Darstellung")
+    let current = settings::load(&settings_path(app)).appearance;
+    let appearance = |a: settings::Appearance, text: &str| {
+        CheckMenuItemBuilder::with_id(a.menu_id(), text).checked(a == current).build(app)
+    };
+    let view_menu = SubmenuBuilder::with_id(app, "view", "Darstellung")
+        .item(&appearance(settings::Appearance::System, "Wie System")?)
+        .item(&appearance(settings::Appearance::Light, "Hell")?)
+        .item(&appearance(settings::Appearance::Dark, "Dunkel")?)
+        .separator()
         .item(&item("zoom_in", "Vergrößern", "CmdOrCtrl+=")?)
         .item(&item("zoom_out", "Verkleinern", "CmdOrCtrl+-")?)
         .item(&item("zoom_reset", "Originalgröße", "CmdOrCtrl+0")?)
@@ -448,6 +489,7 @@ pub fn run() {
         .on_menu_event(on_menu)
         .setup(|app| {
             updater::cleanup();
+            app.handle().set_theme(settings::load(&settings_path(app.handle())).appearance.theme());
             build_window(app.handle(), MAIN, welcome_url())?;
             // Kurz nach dem Start still nach Updates schauen.
             let handle = app.handle().clone();
