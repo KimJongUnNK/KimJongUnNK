@@ -1,0 +1,24 @@
+[package]
+name = "mathpad-ii"
+version = "2.0.0"
+description = "MathPad II CAS-Grafikrechner"
+edition = "2021"
+rust-version = "1.77"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "~2.7", features = [] }
+regex = { version = "1", default-features = false, features = ["std", "unicode"] }
+
+[dependencies]
+tauri = { version = "~2.12", features = ["custom-protocol"] }
+
+[dev-dependencies]
+regex = { version = "1", default-features = false, features = ["std", "unicode"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true
