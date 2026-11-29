@@ -194,7 +194,7 @@ def main():
         finally:
             r.stop()
 
-        print("2a) Kasten: selbst eintragen und speichern landet im Schlüsselbund")
+        print("2a) Kasten: selbst eintragen und speichern merkt sich die App")
         r = Run("kasten_speichern", crt, key, creds=None, mock_env={"MOCK_PANEL_SAVE": "1"})
         try:
             r.check(wait_for(r.log, lambda n: "login_page" in n, 30), "Login-Seite")

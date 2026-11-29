@@ -16,10 +16,10 @@ App startet ─► Webportal-Startseite ─► du klickst „Anmelden“ ─► 
 ```
 
 - **Nichts passiert automatisch.** Die App setzt nie selbst etwas ins Login-Formular und schickt nie selbst ab. Automatische Versuche haben das NDU-Konto sperren lassen.
-- **Kasten rechts neben der Login-Box** (oben bündig): Benutzername und Passwort, je mit „Kopieren“-Knopf, das Passwort verdeckt (👁 zeigt es). Eintragen und „Speichern“ legt die Daten in den Schlüsselbund. Ist das Fenster zu schmal, steht der Kasten unter der Login-Box.
+- **Kasten rechts neben der Login-Box** (oben bündig): Benutzername und Passwort, je mit „Kopieren“-Knopf, das Passwort verdeckt (👁 zeigt es). Eintragen und „Speichern“ merkt sich die App. Ist das Fenster zu schmal, steht der Kasten unter der Login-Box.
 - **Dunkelmodus:** Darstellung → **Hell / Dunkel / Wie System** (wird gespeichert). Die NDU-Seiten werden dabei umgefärbt: helle Flächen dunkel, Schrift hell, das NDU-Gelb bleibt exakt gelb. Wechselt macOS/Windows zwischen hell und dunkel, schaltet die App bei „Wie System“ live mit.
 - **Merken nach erfolgreichem Login:** Meldest du dich mit selbst eingefügten Daten an und kommst ins Portal, merkt sich die App sie für den Kasten.
-- **Zugangsdaten** liegen nur im Schlüsselbund des Systems: auf dem Mac in der App „Schlüsselbundverwaltung“ unter „NDU Portal“, unter Windows in der Anmeldeinformationsverwaltung. Sie stehen nie in einer Datei, nie im Code und gehen an keinen anderen Server als `dsf.ndu.ac.at`.
+- **Zugangsdaten** speichert die App selbst, **nicht** im Schlüsselbund bzw. in der Passwörter-App: Mac `~/Library/Application Support/dev.kimjongunnk.nduportal/credentials.json`, Windows `%APPDATA%\dev.kimjongunnk.nduportal\credentials.json`. Nur dein Benutzerkonto darf die Datei lesen (Mac: Rechte 600). Sie ist **nicht verschlüsselt**, wer an deinem entsperrten Rechner sitzt, kann sie öffnen. Portal → „Abmelden und Zugangsdaten vergessen“ löscht sie.
 - **Nur die NDU-Login-Seite** darf der App Daten übergeben, geregelt in [`capabilities/ndu-login.json`](src-tauri/capabilities/ndu-login.json). Der Rust-Code prüft das zusätzlich noch einmal.
 - **Falsches Passwort**: Der Kasten weist auf die Ablehnung hin. Passwort im Kasten korrigieren, „Speichern“, kopieren, einfügen.
 - **Startseite zuerst**: Die App öffnet immer die Startseite des Webportals und klickt nicht selbst auf „Anmelden“.
@@ -27,7 +27,7 @@ App startet ─► Webportal-Startseite ─► du klickst „Anmelden“ ─► 
 - **Selbst abgemeldet**: Die App meldet dich nicht von selbst wieder an.
 - **Fremde Links** (Facebook, Moodle-Links nach außen …) öffnen im normalen Browser. **Downloads** landen in „Downloads“ und gehen direkt auf.
 - **Updates:** Beim Start schaut die App still nach einer neuen Version und fragt dich, falls es eine gibt. Manuell geht das über **Portal → Nach Updates suchen …**. Die App lädt das Update aus dem GitHub-Release, prüft die SHA-256-Prüfsumme, installiert und startet neu. Auf dem Mac taucht dabei keine Gatekeeper-Warnung mehr auf.
-- **Passwort gespeichert wird erst nach erfolgreichem Login.** Ein vertipptes Passwort landet also nie im Schlüsselbund.
+- **Passwort gespeichert wird erst nach erfolgreichem Login.** Ein vertipptes Passwort wird also nie gespeichert.
 - **Mac:** Fenster schließen blendet die App nur aus. Ein Klick aufs Dock-Icon holt sie angemeldet zurück. Beenden mit ⌘Q.
 
 ## Menü „Portal“
@@ -48,7 +48,7 @@ App startet ─► Webportal-Startseite ─► du klickst „Anmelden“ ─► 
 | Datei | Was |
 |---|---|
 | `src-tauri/src/portal.rs` | Welche Seite ist welche, was dort passiert (mit Tests) |
-| `src-tauri/src/credentials.rs` | Schlüsselbund (`keyring`) |
+| `src-tauri/src/credentials.rs` | Zugangsdaten-Datei der App |
 | `src-tauri/src/updater.rs` | Updates: `latest.json` aus dem Release, Download mit Prüfsumme, Installation |
 | `src-tauri/src/lib.rs` | Fenster, Menü, Downloads, Links nach außen |
 | `src-tauri/scripts/login.js` | Kasten mit Zugangsdaten zum Kopieren; merkt sich, was du selbst abschickst |

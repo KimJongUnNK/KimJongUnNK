@@ -29,7 +29,7 @@ struct AppState {
     /// macOS meldet am Ende eines Downloads keinen Pfad: hier steht, wohin er ging.
     downloads: Mutex<HashMap<String, PathBuf>>,
     popups: AtomicU32,
-    /// Gerade eingetippte Zugangsdaten. Landen erst im Schlüsselbund, wenn der Login geklappt hat
+    /// Gerade eingetippte Zugangsdaten. Landen erst in der App-Datei, wenn der Login geklappt hat
     /// (Portal-Seite geladen), damit ein vertipptes Passwort nie gespeichert wird.
     pending: Mutex<Option<Credentials>>,
 }
@@ -59,7 +59,7 @@ async fn save_credentials(webview: Webview, username: String, password: String) 
     Ok(())
 }
 
-/// „Speichern“ im Kasten auf der Login-Seite: Daten sofort in den Schlüsselbund.
+/// „Speichern“ im Kasten auf der Login-Seite: Daten sofort in der App speichern.
 /// Auch das nimmt die App nur von der NDU-Login-Seite an.
 #[tauri::command]
 async fn store_credentials(webview: Webview, username: String, password: String) -> Result<(), String> {
@@ -90,7 +90,7 @@ fn on_page_loaded<R: Runtime>(window: &WebviewWindow<R>, url: &Url) {
         Page::Login => {
             state(app).pending.lock().unwrap().take();
         }
-        // Im Webportal angekommen: Login hat geklappt, jetzt erst in den Schlüsselbund.
+        // Im Webportal angekommen: Login hat geklappt, jetzt erst speichern.
         Page::Portal if url.host_str() == Some(portal::PORTAL_HOST) => {
             if let Some(creds) = state(app).pending.lock().unwrap().take() {
                 if let Err(e) = credentials::save(&creds) {
@@ -100,7 +100,7 @@ fn on_page_loaded<R: Runtime>(window: &WebviewWindow<R>, url: &Url) {
         }
         _ => {}
     }
-    // Den Schlüsselbund nur auf der Login-Seite fragen.
+    // Gespeicherte Daten nur auf der Login-Seite lesen.
     let creds = if page == Page::Login { credentials::load() } else { None };
     let action = {
         let app = window.app_handle();
