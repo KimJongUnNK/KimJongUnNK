@@ -58,6 +58,17 @@ async fn save_credentials(webview: Webview, username: String, password: String) 
     Ok(())
 }
 
+/// „Speichern“ im Kasten auf der Login-Seite: Daten sofort in den Schlüsselbund.
+/// Auch das nimmt die App nur von der NDU-Login-Seite an.
+#[tauri::command]
+async fn store_credentials(webview: Webview, username: String, password: String) -> Result<(), String> {
+    let url = webview.url().map_err(|e| e.to_string())?;
+    if portal::classify(&url) != Page::Login {
+        return Err("Zugangsdaten werden nur von der NDU-Login-Seite angenommen.".into());
+    }
+    credentials::save(&Credentials { username: username.trim().to_string(), password })
+}
+
 fn open_in_browser<R: Runtime>(app: &AppHandle<R>, url: &Url) {
     if let Err(e) = app.opener().open_url(url.as_str(), None::<&str>) {
         eprintln!("Konnte {url} nicht im Browser öffnen: {e}");
@@ -94,13 +105,10 @@ fn on_page_loaded<R: Runtime>(window: &WebviewWindow<R>, url: &Url) {
         let app = window.app_handle();
         let st = state(app);
         let mut login = st.login.lock().unwrap();
-        login.on_page_loaded(page, creds.is_some())
+        login.on_page_loaded(page)
     };
     match action {
-        Action::Login { autofill } => {
-            let fill = if autofill { creds.as_ref() } else { None };
-            eval(window, portal::login_script(fill, creds.is_some()));
-        }
+        Action::ShowCredentials => eval(window, portal::login_script(creds.as_ref())),
         Action::CheckSession => eval(window, portal::session_script()),
         Action::Nothing => {}
     }
@@ -435,7 +443,7 @@ pub fn run() {
                 .build(),
         )
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![save_credentials])
+        .invoke_handler(tauri::generate_handler![save_credentials, store_credentials])
         .menu(|app| build_menu(app))
         .on_menu_event(on_menu)
         .setup(|app| {

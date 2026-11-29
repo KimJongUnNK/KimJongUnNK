@@ -185,19 +185,30 @@ def main():
         finally:
             r.stop()
 
-        print("2) Jeder weitere Start: Klick auf „Anmelden“, Rest automatisch")
-        r = Run("auto_login", crt, key, creds=(USER, PASS))
+        print("2) Gespeicherte Daten: Login-Seite zeigt sie zum Kopieren, NICHTS wird abgeschickt")
+        r = Run("nichts_automatisch", crt, key, creds=(USER, PASS))
         try:
-            r.check(wait_for(r.log, lambda n: "portal_home" in n, 30), "landet ohne Zutun im Portal")
-            posts = login_posts(r.log)
-            r.check(len(posts) == 1 and posts[0]["ok"], "ein automatischer Login mit den gespeicherten Daten")
-            r.check(bool(posts) and posts[0]["button"] == "login", "klickt „Login“, nicht „Abbrechen“")
-            r.check(bool(posts) and posts[0]["remember"] == "true", "hakt „Angemeldet bleiben“ an")
+            r.check(wait_for(r.log, lambda n: "login_page" in n, 30), "Login-Seite nach deinem Klick auf „Anmelden“")
+            time.sleep(6)
+            r.check(login_posts(r.log) == [], f"kein automatischer Login ({len(login_posts(r.log))} Versuche)")
+        finally:
+            r.stop()
+
+        print("2a) Kasten: selbst eintragen und speichern landet im Schlüsselbund")
+        r = Run("kasten_speichern", crt, key, creds=None, mock_env={"MOCK_PANEL_SAVE": "1"})
+        try:
+            r.check(wait_for(r.log, lambda n: "login_page" in n, 30), "Login-Seite")
+            end = time.time() + 15
+            while time.time() < end and not r.creds.exists():
+                time.sleep(0.25)
+            saved = json.loads(r.creds.read_text()) if r.creds.exists() else {}
+            r.check(saved == {"username": USER, "password": PASS}, "„Speichern“ im Kasten speichert (App-Rechte für die Login-Seite passen)")
+            r.check(login_posts(r.log) == [], "und schickt dabei nichts ab")
         finally:
             r.stop()
 
         print("2b) Nach dem Login wieder die Willkommensseite (mit Sitzung): App bleibt ruhig")
-        r = Run("startseite_mit_sitzung", crt, key, creds=(USER, PASS), mock_env={"MOCK_HOME_IS_WELCOME": "1"})
+        r = Run("startseite_mit_sitzung", crt, key, creds=None, mock_env={"MOCK_HOME_IS_WELCOME": "1", "MOCK_SIMULATE_USER": "1"})
         try:
             r.check(wait_for(r.log, lambda n: "portal_home" in n, 30), "landet im Portal")
             time.sleep(6)
@@ -207,19 +218,9 @@ def main():
         finally:
             r.stop()
 
-        print("3) Falsches gespeichertes Passwort: genau ein Versuch, keine Schleife")
-        r = Run("falsches_passwort", crt, key, creds=(USER, "falsch"))
-        try:
-            r.check(wait_for(r.log, lambda n: "login_post" in n, 30), "versucht den Login")
-            time.sleep(6)
-            posts = login_posts(r.log)
-            r.check(len(posts) == 1 and not posts[0]["ok"], f"nur ein Versuch ({len(posts)}), dann tippst du selbst")
-            r.check("portal_home" not in names(r.log), "nicht fälschlich angemeldet")
-        finally:
-            r.stop()
-
         print("4) Sitzung abgelaufen: App geht zur Startseite, ein Klick auf „Anmelden“ reicht")
-        r = Run("sitzung_abgelaufen", crt, key, creds=(USER, PASS), mock_env={"MOCK_EXPIRE_ONCE": "1", "MOCK_USER_CLICKS": "2"})
+        r = Run("sitzung_abgelaufen", crt, key, creds=None,
+                mock_env={"MOCK_EXPIRE_ONCE": "1", "MOCK_USER_CLICKS": "2", "MOCK_SIMULATE_USER": "1"})
         try:
             r.check(wait_for(r.log, lambda n: "portal_home" in n, 40), "landet nach „Sitzung abgelaufen“ wieder im Portal")
             n = names(r.log)
@@ -228,7 +229,7 @@ def main():
             r.stop()
 
         print("5) Selbst abgemeldet: App meldet dich NICHT gleich wieder an")
-        r = Run("abmelden", crt, key, creds=(USER, PASS), mock_env={"MOCK_LOGOUT_AFTER_HOME": "1"})
+        r = Run("abmelden", crt, key, creds=None, mock_env={"MOCK_LOGOUT_AFTER_HOME": "1", "MOCK_SIMULATE_USER": "1"})
         try:
             r.check(wait_for(r.log, lambda n: "idp_logout" in n and n.count("welcome") >= 2, 40), "Abmelden führt zur Startseite")
             time.sleep(5)

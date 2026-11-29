@@ -14,9 +14,6 @@ const ANONYMOUS_SESSION: &str = "-n000000000000001";
 pub const PORTAL_HOST: &str = "webportal.ndu.ac.at";
 pub const LOGIN_HOST: &str = "dsf.ndu.ac.at";
 
-/// So oft füllt die App den Login hintereinander höchstens aus. Danach tippst du selbst
-/// (z. B. weil das gespeicherte Passwort nicht mehr stimmt).
-pub const MAX_AUTOFILL_ATTEMPTS: u32 = 2;
 
 const LOGIN_JS: &str = include_str!("../scripts/login.js");
 const SESSION_JS: &str = include_str!("../scripts/session.js");
@@ -100,15 +97,15 @@ fn js_string(s: &str) -> String {
     serde_json::to_string(s).expect("String lässt sich immer als JSON schreiben")
 }
 
-/// `fill`: damit ausfüllen (oder `None`: nur zum Merken beobachten).
-/// `have_saved`: Es sind Daten gespeichert (für den Hinweis, falls die NDU sie ablehnt).
-pub fn login_script(fill: Option<&Credentials>, have_saved: bool) -> String {
-    let creds = match fill {
+/// Skript für die Login-Seite: zeigt `saved` (gespeicherte Daten) im Kasten zum Kopieren an.
+/// Es setzt nichts ein und schickt nichts ab.
+pub fn login_script(saved: Option<&Credentials>) -> String {
+    let creds = match saved {
         Some(c) => serde_json::json!({ "username": c.username, "password": c.password }).to_string(),
         None => "null".into(),
     };
     // Eigener Block: die Konstanten kollidieren nicht, falls das Skript zweimal auf derselben Seite landet.
-    format!("{{\nconst NDU_CREDS = {creds};\nconst NDU_HAVE_SAVED = {have_saved};\n{LOGIN_JS}\n}}")
+    format!("{{\nconst NDU_CREDS = {creds};\n{LOGIN_JS}\n}}")
 }
 
 pub fn session_script() -> String {
@@ -118,33 +115,26 @@ pub fn session_script() -> String {
 /// Was die App gerade über den Login weiß.
 #[derive(Debug, Default)]
 pub struct LoginState {
-    /// Wie oft der Login hintereinander automatisch ausgefüllt wurde.
-    pub autofill_attempts: u32,
     /// Du hast dich selbst abgemeldet: abgelaufene Sitzung nicht automatisch erneuern.
     pub user_logged_out: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Action {
-    /// Login ausfüllen (mit gespeicherten Daten) bzw. nur zum Merken beobachten (`false`).
-    Login { autofill: bool },
+    /// Login-Seite: Kasten mit den Zugangsdaten zum Kopieren zeigen.
+    ShowCredentials,
     CheckSession,
     Nothing,
 }
 
 impl LoginState {
     /// Entscheidet, was auf einer fertig geladenen Seite passieren soll.
-    pub fn on_page_loaded(&mut self, page: Page, have_credentials: bool) -> Action {
+    pub fn on_page_loaded(&mut self, page: Page) -> Action {
         match page {
             Page::Login => {
                 // Wer auf der Login-Seite steht, will angemeldet werden.
                 self.user_logged_out = false;
-                if have_credentials && self.autofill_attempts < MAX_AUTOFILL_ATTEMPTS {
-                    self.autofill_attempts += 1;
-                    Action::Login { autofill: true }
-                } else {
-                    Action::Login { autofill: false }
-                }
+                Action::ShowCredentials
             }
             // Startseite: Die App wartet, bis du selbst auf „Anmelden“ klickst.
             Page::Welcome => Action::Nothing,
@@ -153,8 +143,6 @@ impl LoginState {
                 Action::Nothing
             }
             Page::Portal => {
-                // Angekommen: Login hat geklappt, Zähler zurück.
-                self.autofill_attempts = 0;
                 if self.user_logged_out {
                     Action::Nothing
                 } else {
@@ -231,53 +219,43 @@ mod tests {
     }
 
     #[test]
-    fn login_nur_zweimal_automatisch() {
+    fn login_seite_zeigt_nur_den_kasten() {
+        // Nie automatisch ausfüllen oder abschicken – egal wie oft die Login-Seite kommt.
         let mut s = LoginState::default();
-        assert_eq!(s.on_page_loaded(Page::Login, true), Action::Login { autofill: true });
-        assert_eq!(s.on_page_loaded(Page::Login, true), Action::Login { autofill: true });
-        // Zweimal hintereinander wieder auf dem Login gelandet: Passwort stimmt wohl nicht mehr.
-        assert_eq!(s.on_page_loaded(Page::Login, true), Action::Login { autofill: false });
-        // Erfolgreich im Portal: Zähler zurück.
-        assert_eq!(s.on_page_loaded(Page::Portal, true), Action::CheckSession);
-        assert_eq!(s.on_page_loaded(Page::Login, true), Action::Login { autofill: true });
-    }
-
-    #[test]
-    fn ohne_gespeicherte_daten_nur_merken() {
-        let mut s = LoginState::default();
-        assert_eq!(s.on_page_loaded(Page::Login, false), Action::Login { autofill: false });
+        for _ in 0..5 {
+            assert_eq!(s.on_page_loaded(Page::Login), Action::ShowCredentials);
+        }
     }
 
     #[test]
     fn startseite_wartet_auf_dich() {
         // Beim Start (und nach einer abgelaufenen Sitzung) klickt die App nicht selbst „Anmelden“.
         let mut s = LoginState::default();
-        assert_eq!(s.on_page_loaded(Page::Welcome, true), Action::Nothing);
-        assert_eq!(s.on_page_loaded(Page::Welcome, false), Action::Nothing);
+        assert_eq!(s.on_page_loaded(Page::Welcome), Action::Nothing);
+        assert_eq!(s.on_page_loaded(Page::Welcome), Action::Nothing);
     }
 
     #[test]
     fn nach_abmelden_keine_sitzungspruefung() {
         let mut s = LoginState::default();
         s.on_navigation(classify(&u("https://webportal.ndu.ac.at/scripts/mgrqispi.dll?APPNAME=CampusNet&PRGNAME=LOGOUT&ARGUMENTS=-N1")));
-        assert_eq!(s.on_page_loaded(Page::Portal, true), Action::Nothing);
-        // Selbst auf „Anmelden“ geklickt: dann wieder ausfüllen und Sitzung prüfen.
-        assert_eq!(s.on_page_loaded(Page::Login, true), Action::Login { autofill: true });
-        assert_eq!(s.on_page_loaded(Page::Portal, true), Action::CheckSession);
+        assert_eq!(s.on_page_loaded(Page::Portal), Action::Nothing);
+        // Selbst auf „Anmelden“ geklickt: Kasten zeigen, danach wieder Sitzung prüfen.
+        assert_eq!(s.on_page_loaded(Page::Login), Action::ShowCredentials);
+        assert_eq!(s.on_page_loaded(Page::Portal), Action::CheckSession);
     }
 
     #[test]
     fn skripte_maskieren_zugangsdaten() {
         let c = Credentials { username: "62600000".into(), password: "a\"b';</script>\\\n`${x}`".into() };
-        let js = login_script(Some(&c), true);
+        let js = login_script(Some(&c));
         let first = js.lines().nth(1).unwrap();
         let json = first.trim_start_matches("const NDU_CREDS = ").trim_end_matches(';');
         let back: serde_json::Value = serde_json::from_str(json).unwrap();
         assert_eq!(back["password"], c.password);
         assert_eq!(back["username"], c.username);
-        assert!(js.contains("const NDU_HAVE_SAVED = true;"));
-        assert!(login_script(None, false).starts_with("{\nconst NDU_CREDS = null;\nconst NDU_HAVE_SAVED = false;\n"));
-        assert!(login_script(None, false).ends_with("\n}"));
+        assert!(login_script(None).starts_with("{\nconst NDU_CREDS = null;\n"));
+        assert!(login_script(None).ends_with("\n}"));
         assert!(session_script().contains("HomedeWelcome"));
     }
 }

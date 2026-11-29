@@ -1,6 +1,6 @@
 # NDU Portal
 
-Das [Webportal der New Design University](https://webportal.ndu.ac.at/scripts/mgrqispi.dll?APPNAME=CampusNet&PRGNAME=EXTERNALPAGES&ARGUMENTS=-N000000000000001,-N000299,-AHomedeWelcome) als eigene App für Mac und Windows. Du öffnest die App, klickst auf „Anmelden“ und bist drin, ohne Browser und ohne Passwortmanager.
+Das [Webportal der New Design University](https://webportal.ndu.ac.at/scripts/mgrqispi.dll?APPNAME=CampusNet&PRGNAME=EXTERNALPAGES&ARGUMENTS=-N000000000000001,-N000299,-AHomedeWelcome) als eigene App für Mac und Windows. Du öffnest die App, klickst auf „Anmelden“, kopierst Benutzername und Passwort aus dem Kasten rechts und bist drin, ohne Browser und ohne Passwortmanager.
 
 > Inoffiziell. Nicht von der New Design University.
 
@@ -9,19 +9,19 @@ Das [Webportal der New Design University](https://webportal.ndu.ac.at/scripts/mg
 ## So funktioniert's
 
 ```
-App startet ─► Webportal-Startseite ─► du klickst „Anmelden“ ─► dsf.ndu.ac.at (IdentityServer)
-                                                              │
-                     Zugangsdaten im Schlüsselbund? ──ja──► füllt aus, hakt „Angemeldet bleiben“ an, klickt „Login“
-                                                    └─nein─► du tippst einmal selbst, die App merkt es sich
-                                                              │
-                                                              ▼
-                                         CampusNet (LOGINCHECK) ─► du bist drin
+App startet ─► Webportal-Startseite ─► du klickst „Anmelden“ ─► dsf.ndu.ac.at (Login)
+                                                                  │
+                     rechts: Kasten „NDU Portal · Zugangsdaten“ mit Benutzername + Passwort
+                     ─► „Kopieren“ ─► links einfügen (⌘V) ─► du klickst „Login“ ─► drin
 ```
 
+- **Nichts passiert automatisch.** Die App setzt nie selbst etwas ins Login-Formular und schickt nie selbst ab. Automatische Versuche haben das NDU-Konto sperren lassen.
+- **Kasten rechts auf der Login-Seite:** Benutzername und Passwort, je mit „Kopieren“-Knopf, das Passwort verdeckt (👁 zeigt es). Eintragen und „Speichern“ legt die Daten in den Schlüsselbund. Schmale Fenster zeigen den Kasten unter dem Formular.
+- **Merken nach erfolgreichem Login:** Meldest du dich mit selbst eingefügten Daten an und kommst ins Portal, merkt sich die App sie für den Kasten.
 - **Zugangsdaten** liegen nur im Schlüsselbund des Systems: auf dem Mac in der App „Schlüsselbundverwaltung“ unter „NDU Portal“, unter Windows in der Anmeldeinformationsverwaltung. Sie stehen nie in einer Datei, nie im Code und gehen an keinen anderen Server als `dsf.ndu.ac.at`.
 - **Nur die NDU-Login-Seite** darf der App Daten übergeben, geregelt in [`capabilities/ndu-login.json`](src-tauri/capabilities/ndu-login.json). Der Rust-Code prüft das zusätzlich noch einmal.
-- **Falsches Passwort** (z. B. nach einer Änderung): Die App versucht es genau einmal und zeigt dann die Fehlermeldung. Du tippst das neue Passwort, und die App merkt es sich.
-- **Startseite zuerst**: Die App öffnet immer die Startseite des Webportals und klickt nicht selbst auf „Anmelden“. Das machst du, danach läuft der Login automatisch.
+- **Falsches Passwort**: Der Kasten weist auf die Ablehnung hin. Passwort im Kasten korrigieren, „Speichern“, kopieren, einfügen.
+- **Startseite zuerst**: Die App öffnet immer die Startseite des Webportals und klickt nicht selbst auf „Anmelden“.
 - **Sitzung abgelaufen**: Die App merkt das und geht zurück zur Startseite. Ein Klick auf „Anmelden“ reicht.
 - **Selbst abgemeldet**: Die App meldet dich nicht von selbst wieder an.
 - **Fremde Links** (Facebook, Moodle-Links nach außen …) öffnen im normalen Browser. **Downloads** landen in „Downloads“ und gehen direkt auf.
@@ -45,11 +45,11 @@ App startet ─► Webportal-Startseite ─► du klickst „Anmelden“ ─► 
 
 | Datei | Was |
 |---|---|
-| `src-tauri/src/portal.rs` | Welche Seite ist welche, wann wird ausgefüllt, Schutz gegen Endlosschleifen (mit Tests) |
+| `src-tauri/src/portal.rs` | Welche Seite ist welche, was dort passiert (mit Tests) |
 | `src-tauri/src/credentials.rs` | Schlüsselbund (`keyring`) |
 | `src-tauri/src/updater.rs` | Updates: `latest.json` aus dem Release, Download mit Prüfsumme, Installation |
 | `src-tauri/src/lib.rs` | Fenster, Menü, Downloads, Links nach außen |
-| `src-tauri/scripts/login.js` | Füllt den Login aus bzw. merkt sich, was du tippst |
+| `src-tauri/scripts/login.js` | Kasten mit Zugangsdaten zum Kopieren; merkt sich, was du selbst abschickst |
 | `src-tauri/scripts/session.js` | Erkennt „Sitzung abgelaufen“ |
 
 Gebaut mit [Tauri 2](https://tauri.app) (Rust). Die App nutzt die eingebaute Web-Engine des Systems (WebKit auf dem Mac, WebView2 unter Windows) und ist deshalb nur ca. 6 MB groß.
@@ -64,7 +64,7 @@ cargo build --manifest-path src-tauri/Cargo.toml
 sudo python3 tests/e2e/run_e2e.py                        # echte App (Linux, Xvfb) gegen nachgebautes NDU-Portal über HTTPS
 ```
 
-Der End-to-End-Test spielt acht Abläufe durch: Start bleibt auf der Startseite, erster Start mit Merken, erst vertippt dann richtig, automatischer Login, Startseite mit Sitzung, falsches Passwort (kein Loop), abgelaufene Sitzung und selbst abmelden. Die GitHub-Action [`ndu-portal.yml`](../.github/workflows/ndu-portal.yml) führt alle Tests aus, baut danach für macOS (Universal) und Windows und legt die Dateien ins Release.
+Der End-to-End-Test spielt acht Abläufe durch: Start bleibt auf der Startseite, erster Start mit Merken, erst vertippt dann richtig, gespeicherte Daten ohne automatischen Login, Speichern aus dem Kasten, Startseite mit Sitzung, abgelaufene Sitzung und selbst abmelden. Die GitHub-Action [`ndu-portal.yml`](../.github/workflows/ndu-portal.yml) führt alle Tests aus, baut danach für macOS (Universal) und Windows und legt die Dateien ins Release.
 
 ## Selbst bauen
 

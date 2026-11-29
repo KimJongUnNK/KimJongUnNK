@@ -32,6 +32,8 @@ LOGOUT_AFTER_HOME = os.environ.get("MOCK_LOGOUT_AFTER_HOME") == "1"
 HOME_IS_WELCOME = os.environ.get("MOCK_HOME_IS_WELCOME") == "1"
 # So oft klickt ein simulierter Mensch auf der Startseite selbst „Anmelden“ (die App tut das nicht).
 USER_CLICKS = {"left": int(os.environ.get("MOCK_USER_CLICKS", "1"))}
+# Der simulierte Mensch trägt die Daten in den Kasten der App ein und klickt „Speichern“.
+PANEL_SAVE = os.environ.get("MOCK_PANEL_SAVE") == "1"
 
 PORTAL = "https://webportal.ndu.ac.at"
 IDP = "https://dsf.ndu.ac.at"
@@ -77,6 +79,14 @@ def login_page(return_url, error=False, username=""):
   set(document.getElementById('Input_Password'), {json.dumps(typed)});
   document.querySelector('button[value=login]').click();
 }}, 1500);</script>"""
+    if PANEL_SAVE:
+        simulate += f"""<script>(function wait() {{
+  const p = document.getElementById('ndu-portal-panel');
+  if (!p) return setTimeout(wait, 200);
+  p.querySelector('#ndu-portal-user').value = {json.dumps(USER)};
+  p.querySelector('#ndu-portal-pass').value = {json.dumps(PASS)};
+  p.querySelector('[data-save]').click();
+}})();</script>"""
     return f"""<!doctype html><html><head><meta charset="utf-8"><title>Login</title></head><body>
 <h1>Login</h1>{err}
 <div class="card"><div class="card-header"><h2>Lokaler Login</h2></div><div class="card-body">
