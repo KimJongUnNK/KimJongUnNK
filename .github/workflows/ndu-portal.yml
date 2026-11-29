@@ -45,11 +45,12 @@ jobs:
           workspaces: ndu-portal/src-tauri
       - name: Rust-Tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
-      - name: Login-Skript gegen IdentityServer-Varianten
+      - name: Login-Kasten und Dunkelmodus (Playwright)
         run: |
           npm install --no-save --no-package-lock "$PLAYWRIGHT"
           npx playwright install --with-deps chromium
           node tests/login-script.test.mjs
+          node tests/dark.test.mjs
       - name: End-to-End (echte App gegen nachgebautes Portal)
         run: |
           cargo build --manifest-path src-tauri/Cargo.toml

@@ -115,11 +115,36 @@ await page.fill("#Input_Password", "y");
 await page.click('button[value="cancel"]');
 check((await calls()).length === 0, "speichert bei „Abbrechen“ nichts");
 
-console.log("Schmales Fenster");
-await fresh(duende, CREDS);
+console.log("Position");
+const boxed = `<div style="margin:200px 0 0 200px;width:600px;height:460px;border:1px solid rgb(0, 0, 0)"><h2 style="margin:0;background:#ffed00;padding:10px 20px">Lokaler Login</h2><div style="padding:20px">${duende}</div></div>`;
+await fresh(boxed, CREDS);
+await page.setViewportSize({ width: 1400, height: 900 });
+await page.evaluate(() => window.dispatchEvent(new Event("resize")));
+const [box, pnl] = await page.evaluate(() => [
+  document.querySelector("div[style]").getBoundingClientRect().toJSON(),
+  document.getElementById("ndu-portal-panel").getBoundingClientRect().toJSON(),
+]);
+check(Math.abs(box.top - pnl.top) < 1, `Kasten oben bündig mit der Login-Box (${box.top} / ${pnl.top})`);
+check(pnl.left >= box.right + 16 && pnl.left - box.right <= 48, "rechts daneben, mit Abstand");
+check(Math.abs(box.height - pnl.height) < 1, `gleich hoch wie die Login-Box (${box.height} / ${pnl.height})`);
+const looks = await page.evaluate(() => {
+  const cs = (el) => getComputedStyle(el);
+  const b = document.querySelector("div[style]"), p = document.getElementById("ndu-portal-panel");
+  return [cs(b).borderTopWidth, cs(p).borderTopWidth, cs(b).borderTopColor, cs(p).borderTopColor];
+});
+check(looks[0] === looks[1] && looks[2] === looks[3], `gleicher Rahmen wie die Login-Box (${looks.join(" / ")})`);
+const bars = await page.evaluate(() => {
+  const g = (el) => { const c = getComputedStyle(el); return [el.getBoundingClientRect().height, c.backgroundColor, c.fontSize]; };
+  return [g(document.querySelector("div[style] h2")), g(document.querySelector("#ndu-portal-panel .head"))];
+});
+check(JSON.stringify(bars[0]) === JSON.stringify(bars[1]), `gleiche Titelleiste wie „Lokaler Login“ (${JSON.stringify(bars)})`);
 await page.setViewportSize({ width: 900, height: 800 });
-const pos = await page.evaluate(() => getComputedStyle(document.getElementById("ndu-portal-panel")).position);
-check(pos === "static", `Kasten rutscht unter das Formular statt darüber (${pos})`);
+await page.evaluate(() => window.dispatchEvent(new Event("resize")));
+const [box2, pnl2] = await page.evaluate(() => [
+  document.querySelector("div[style]").getBoundingClientRect().toJSON(),
+  document.getElementById("ndu-portal-panel").getBoundingClientRect().toJSON(),
+]);
+check(pnl2.top >= box2.bottom, "schmales Fenster: Kasten rutscht unter die Login-Box");
 
 await browser.close();
 if (failed) {
