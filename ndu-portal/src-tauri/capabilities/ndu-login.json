@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "ndu-login",
-  "description": "Nur die NDU-Login-Seite darf der App eingegebene Zugangsdaten übergeben, damit sie im Schlüsselbund landen. Sonst darf keine Webseite irgendetwas.",
+  "description": "Nur die NDU-Login-Seite darf der App eingegebene Zugangsdaten übergeben, damit die App sie speichert. Sonst darf keine Webseite irgendetwas.",
   "windows": ["main"],
   "remote": { "urls": ["https://dsf.ndu.ac.at/*"] },
   "permissions": ["allow-save-credentials", "allow-store-credentials"]
