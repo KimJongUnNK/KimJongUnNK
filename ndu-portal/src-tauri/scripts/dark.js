@@ -45,26 +45,47 @@
     el.style.setProperty(prop, value, "important");
   };
 
-  const darken = (el) => {
-    if (el.closest(SKIP)) return;
+  // Farben, die in einem Farbverlauf (background-image) stecken.
+  const gradientColors = (img) =>
+    (img && img.includes("gradient") ? img.match(/rgba?\([^)]*\)/g) || [] : []).map(parse).filter(Boolean);
+  const dist = (a, b) => Math.abs(a.r - b.r) + Math.abs(a.g - b.g) + Math.abs(a.b - b.b);
+
+  // Erst alles so ansehen, wie die Seite es gemeint hat (vor jeder Änderung) …
+  const look = (el) => {
     const cs = getComputedStyle(el);
-    const tag = el.tagName;
     const bg = parse(cs.backgroundColor);
-    if (isLight(bg)) {
-      const field = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
-      set(el, "background-color", field ? "#0e0e0e" : (tag === "HTML" || tag === "BODY") ? BG : SURFACE);
+    const grad = gradientColors(cs.backgroundImage);
+    const borders = ["top", "right", "bottom", "left"].map((side) => ({
+      side,
+      w: parseFloat(cs.getPropertyValue(`border-${side}-width`)),
+      c: parse(cs.getPropertyValue(`border-${side}-color`)),
+    }));
+    return { el, tag: el.tagName, bg, grad, fg: parse(cs.color), borders, back: backdrop(el) };
+  };
+
+  // … dann umfärben.
+  const darken = (info) => {
+    const { el, tag, bg, grad, fg, borders, back } = info;
+    if (el.closest(SKIP)) return;
+    const field = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+    if (isLight(bg)) set(el, "background-color", field ? "#0e0e0e" : (tag === "HTML" || tag === "BODY") ? BG : SURFACE);
+    // Heller Farbverlauf (z. B. CampusNet-Knöpfe „Anmelden“) → schlichte dunkle Fläche.
+    const lightGradient = grad.length > 0 && grad.every((c) => c.a < 0.05 || lum(c) > 0.6) && !grad.some(isYellow);
+    if (lightGradient) {
+      set(el, "background-image", "none");
+      set(el, "background-color", "#2a2a2a");
     }
-    const back = backdrop(el.parentElement) || parse(cs.backgroundColor);
-    const onYellow = isYellow(bg) || (!(bg && bg.a > 0.5) && isYellow(back));
-    if (!onYellow) {
-      const fg = parse(cs.color);
+    const onYellow = isYellow(bg) || grad.some(isYellow) || (!(bg && bg.a > 0.5) && !lightGradient && isYellow(back));
+    // Absichtlich unsichtbare Schrift (gleiche Farbe wie der Grund) bleibt unsichtbar.
+    const hidden = fg && back && dist(fg, back) < 24;
+    if (hidden) {
+      if (isLight(back)) set(el, "color", "transparent");
+    } else if (!onYellow) {
       if (fg && lum(fg) < 0.45) set(el, "color", isGrey(fg) && lum(fg) > 0.3 ? MUTED : TEXT);
-      for (const side of ["top", "right", "bottom", "left"]) {
-        const w = parseFloat(cs.getPropertyValue(`border-${side}-width`));
-        const bc = parse(cs.getPropertyValue(`border-${side}-color`));
-        if (w > 0 && bc && bc.a > 0.1 && isGrey(bc)) set(el, `border-${side}-color`, LINE);
+      for (const { side, w, c } of borders) {
+        if (w > 0 && c && c.a > 0.1 && isGrey(c)) set(el, `border-${side}-color`, LINE);
       }
-    } else if (isYellow(bg)) {
+    } else if (isYellow(bg) || grad.some(isYellow)) {
       // Schrift auf Gelb bleibt schwarz, auch wenn ein Elternteil hell gesetzt wurde.
       set(el, "color", "#111");
     }
@@ -73,15 +94,13 @@
 
   const apply = (root) => {
     if (!root) return;
+    const els = [root, ...root.querySelectorAll("*")].filter((el) => !el.hasAttribute(MARK) || el === root);
+    const infos = els.map(look); // alles zuerst ansehen, dann ändern
     if (root === document.documentElement) {
       set(root, "background-color", BG);
       set(root, "color-scheme", "dark");
     }
-    darken(root);
-    for (const el of root.querySelectorAll("*")) {
-      if (el.hasAttribute(MARK)) continue;
-      darken(el);
-    }
+    for (const info of infos) darken(info);
   };
 
   const revert = () => {

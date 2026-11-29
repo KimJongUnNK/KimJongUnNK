@@ -10,14 +10,19 @@ const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
 const here = path.dirname(fileURLToPath(import.meta.url));
 const LOGIN_JS = readFileSync(path.join(here, "../src-tauri/scripts/login.js"), "utf8");
-// Genau so, wie die App das Skript einsetzt (src-tauri/src/portal.rs, login_script).
-const script = (creds) => `{\nconst NDU_CREDS = ${JSON.stringify(creds)};\n${LOGIN_JS}\n}`;
+// Wie in der App: Das Skript startet selbst und holt die Daten per load_credentials
+// (hier liefert der Test-Ersatz für die App window.__creds).
+const script = (creds) => `window.__creds = ${JSON.stringify(creds)};\n${LOGIN_JS}`;
 const CREDS = { username: "62600000", password: "p'a\"ss</script>" };
 
 // Fängt Formular-Absenden und Aufrufe an die App ab.
 const harness = `<script>
   window.__sent = []; window.__calls = [];
-  window.__TAURI_INTERNALS__ = { invoke: (cmd, args) => { window.__calls.push({ cmd, ...args }); return Promise.resolve(); } };
+  window.__TAURI_INTERNALS__ = { invoke: (cmd, args) => {
+    if (cmd === "load_credentials") return Promise.resolve(window.__creds || null);
+    window.__calls.push({ cmd, ...args });
+    return Promise.resolve();
+  } };
   document.addEventListener('submit', (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
@@ -52,6 +57,7 @@ const fresh = async (html, creds) => {
   page = await context.newPage();
   await page.goto(LOGIN_URL);
   await page.addScriptTag({ content: script(creds) });
+  await page.waitForSelector("#ndu-portal-panel", { state: "attached", timeout: 3000 });
 };
 const sent = () => page.evaluate(() => window.__sent.length);
 const calls = () => page.evaluate(() => window.__calls);
@@ -145,6 +151,29 @@ const [box2, pnl2] = await page.evaluate(() => [
   document.getElementById("ndu-portal-panel").getBoundingClientRect().toJSON(),
 ]);
 check(pnl2.top >= box2.bottom, "schmales Fenster: Kasten rutscht unter die Login-Box");
+
+console.log("Nur auf der Login-Seite");
+{
+  const other = await context.newPage();
+  await other.route("https://webportal.ndu.ac.at/**", (r) => r.fulfill({ contentType: "text/html", body: `<!doctype html><body>${harness}${duende}</body>` }));
+  await other.goto("https://webportal.ndu.ac.at/scripts/mgrqispi.dll?APPNAME=CampusNet");
+  await other.addScriptTag({ content: script(CREDS) });
+  await other.waitForTimeout(300);
+  check((await other.$("#ndu-portal-panel")) === null, "kein Kasten auf anderen Seiten");
+  await other.close();
+}
+
+console.log("Ohne App (Aufruf schlägt fehl)");
+await fresh(duende, CREDS);
+{
+  const p2 = await context.newPage();
+  await p2.goto(LOGIN_URL);
+  await p2.evaluate(() => { window.__TAURI_INTERNALS__ = { invoke: () => Promise.reject(new Error("nicht erlaubt")) }; });
+  await p2.addScriptTag({ content: LOGIN_JS });
+  await p2.waitForSelector("#ndu-portal-panel", { timeout: 3000 }).catch(() => {});
+  check((await p2.$("#ndu-portal-panel")) !== null, "Kasten erscheint trotzdem (leer zum Eintragen)");
+  await p2.close();
+}
 
 await browser.close();
 if (failed) {
