@@ -25,6 +25,8 @@ const html = `<!doctype html><html><head><meta charset="utf-8"><style>
   a { color: #0056b3; }
 </style></head><body>
 <header><span class="brand" id="brand">NEW DESIGN UNIVERSITY</span></header>
+<div id="bar" style="background:#fff"><a id="anmelden" href="#" style="background-image:linear-gradient(#ffffff,#d8d8d8);color:#000;border:1px solid #aaa">Anmelden</a>
+<span id="hidden" style="color:#ffffff">Home</span></div>
 <div class="alert" id="alert">Fehler</div>
 <div class="card"><h2 id="h2">Lokaler Login</h2><div class="body" id="cardbody">
 <form><label id="label">Benutzername</label><input id="user" name="Input.Username"><input type="password" name="Input.Password">
@@ -66,6 +68,10 @@ check(lum(await css("#cardbody", "backgroundColor")) < 0.2, "weiße Karte wird d
 check(lum(await css("#ndu-portal-panel", "backgroundColor")) < 0.2, "Kasten „Zugangsdaten“ ist dunkel");
 check((await css('#ndu-portal-panel [data-copy="user"]', "backgroundColor")) === "rgb(250, 240, 60)", "Kopieren-Knöpfe bleiben gelb");
 
+check(lum(await css("#anmelden", "backgroundColor")) < 0.25 && (await css("#anmelden", "backgroundImage")) === "none", "heller Verlaufs-Knopf („Anmelden“) wird dunkel");
+check(lum(await css("#anmelden", "color")) > 0.8, "Schrift auf dem Knopf hell und lesbar");
+check(["rgba(0, 0, 0, 0)", "transparent"].includes(await css("#hidden", "color")), "versteckter Text (weiß auf weiß) bleibt versteckt");
+
 console.log("Neu dazukommende Elemente");
 await page.evaluate(() => {
   const d = document.createElement("div");
@@ -83,6 +89,8 @@ await page.emulateMedia({ colorScheme: "light" });
 await page.waitForTimeout(100);
 check((await css("body", "backgroundColor")) === "rgb(255, 255, 255)", "Grund wieder weiß");
 check((await css("#label", "color")) === "rgb(33, 37, 41)", "Schrift wieder original");
+check((await css("#anmelden", "backgroundImage")).includes("gradient"), "Verlauf wieder da");
+check((await css("#hidden", "color")) === "rgb(255, 255, 255)", "versteckter Text wieder original");
 check((await css("#late", "backgroundColor")) === "rgb(255, 255, 255)" && (await css("#late", "color")) === "rgb(0, 0, 0)", "eigene Inline-Farben der Seite wiederhergestellt");
 check((await page.$$eval("[data-ndu-dark]", (els) => els.length)) === 0, "keine Spuren übrig");
 

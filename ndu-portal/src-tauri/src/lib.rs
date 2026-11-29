@@ -59,6 +59,17 @@ async fn save_credentials(webview: Webview, username: String, password: String) 
     Ok(())
 }
 
+/// Der Kasten auf der Login-Seite holt sich damit die gespeicherten Daten.
+/// Nur die NDU-Login-Seite bekommt sie.
+#[tauri::command]
+async fn load_credentials(webview: Webview) -> Result<Option<Credentials>, String> {
+    let url = webview.url().map_err(|e| e.to_string())?;
+    if portal::classify(&url) != Page::Login {
+        return Err("Zugangsdaten gibt es nur für die NDU-Login-Seite.".into());
+    }
+    Ok(credentials::load())
+}
+
 /// „Speichern“ im Kasten auf der Login-Seite: Daten sofort in der App speichern.
 /// Auch das nimmt die App nur von der NDU-Login-Seite an.
 #[tauri::command]
@@ -100,8 +111,6 @@ fn on_page_loaded<R: Runtime>(window: &WebviewWindow<R>, url: &Url) {
         }
         _ => {}
     }
-    // Gespeicherte Daten nur auf der Login-Seite lesen.
-    let creds = if page == Page::Login { credentials::load() } else { None };
     let action = {
         let app = window.app_handle();
         let st = state(app);
@@ -109,7 +118,8 @@ fn on_page_loaded<R: Runtime>(window: &WebviewWindow<R>, url: &Url) {
         login.on_page_loaded(page)
     };
     match action {
-        Action::ShowCredentials => eval(window, portal::login_script(creds.as_ref())),
+        // Der Kasten kommt per initialization_script (scripts/login.js) und holt sich die Daten selbst.
+        Action::ShowCredentials => {}
         Action::CheckSession => eval(window, portal::session_script()),
         Action::Nothing => {}
     }
@@ -164,7 +174,7 @@ fn build_window<R: Runtime>(app: &AppHandle<R>, label: &str, url: Url) -> tauri:
     let popup_app = app.clone();
 
     let mut builder = WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
-        .title("NDU Portal")
+        .title(format!("NDU Portal {}", app.package_info().version))
         .inner_size(1280.0, 860.0)
         .min_inner_size(760.0, 520.0)
         // Sonst fängt Tauri Drag & Drop ab, und Datei-Uploads per Ziehen gehen nicht.
@@ -196,7 +206,8 @@ fn build_window<R: Runtime>(app: &AppHandle<R>, label: &str, url: Url) -> tauri:
             }
         })
         .on_download(on_download)
-        .initialization_script(portal::DARK_JS);
+        .initialization_script(portal::DARK_JS)
+        .initialization_script(portal::LOGIN_JS);
 
     if is_main {
         builder = builder.on_page_load(|window, payload| {
@@ -484,7 +495,7 @@ pub fn run() {
                 .build(),
         )
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![save_credentials, store_credentials])
+        .invoke_handler(tauri::generate_handler![save_credentials, store_credentials, load_credentials])
         .menu(|app| build_menu(app))
         .on_menu_event(on_menu)
         .setup(|app| {

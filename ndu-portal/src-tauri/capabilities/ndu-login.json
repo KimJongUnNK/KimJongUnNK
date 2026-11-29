@@ -4,5 +4,5 @@
   "description": "Nur die NDU-Login-Seite darf der App eingegebene Zugangsdaten übergeben, damit die App sie speichert. Sonst darf keine Webseite irgendetwas.",
   "windows": ["main"],
   "remote": { "urls": ["https://dsf.ndu.ac.at/*"] },
-  "permissions": ["allow-save-credentials", "allow-store-credentials"]
+  "permissions": ["allow-save-credentials", "allow-store-credentials", "allow-load-credentials"]
 }

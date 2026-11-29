@@ -3,7 +3,6 @@
 
 use url::Url;
 
-use crate::credentials::Credentials;
 
 /// Startseite des Webportals (nicht angemeldet). Hier startet die App; „Anmelden“ klickst du selbst.
 pub const WELCOME_URL: &str = "https://webportal.ndu.ac.at/scripts/mgrqispi.dll?APPNAME=CampusNet&PRGNAME=EXTERNALPAGES&ARGUMENTS=-N000000000000001,-N000299,-AHomedeWelcome";
@@ -15,7 +14,9 @@ pub const PORTAL_HOST: &str = "webportal.ndu.ac.at";
 pub const LOGIN_HOST: &str = "dsf.ndu.ac.at";
 
 
-const LOGIN_JS: &str = include_str!("../scripts/login.js");
+/// Kasten „Zugangsdaten“ für die Login-Seite. Läuft auf jeder Seite beim Laden und prüft selbst,
+/// ob es die NDU-Login-Seite ist; die Daten holt es per load_credentials.
+pub const LOGIN_JS: &str = include_str!("../scripts/login.js");
 const SESSION_JS: &str = include_str!("../scripts/session.js");
 /// Dunkelmodus für die NDU-Seiten. Läuft auf jeder Seite beim Laden und greift nur, wenn das
 /// Fenster dunkel ist (Darstellung → Dunkel / Wie System).
@@ -100,17 +101,6 @@ fn js_string(s: &str) -> String {
     serde_json::to_string(s).expect("String lässt sich immer als JSON schreiben")
 }
 
-/// Skript für die Login-Seite: zeigt `saved` (gespeicherte Daten) im Kasten zum Kopieren an.
-/// Es setzt nichts ein und schickt nichts ab.
-pub fn login_script(saved: Option<&Credentials>) -> String {
-    let creds = match saved {
-        Some(c) => serde_json::json!({ "username": c.username, "password": c.password }).to_string(),
-        None => "null".into(),
-    };
-    // Eigener Block: die Konstanten kollidieren nicht, falls das Skript zweimal auf derselben Seite landet.
-    format!("{{\nconst NDU_CREDS = {creds};\n{LOGIN_JS}\n}}")
-}
-
 pub fn session_script() -> String {
     format!("{{\nconst NDU_WELCOME_URL = {};\n{SESSION_JS}\n}}", js_string(WELCOME_URL))
 }
@@ -124,7 +114,7 @@ pub struct LoginState {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Action {
-    /// Login-Seite: Kasten mit den Zugangsdaten zum Kopieren zeigen.
+    /// Login-Seite (der Kasten kommt per initialization_script, hier nur fürs Merken).
     ShowCredentials,
     CheckSession,
     Nothing,
@@ -249,16 +239,9 @@ mod tests {
     }
 
     #[test]
-    fn skripte_maskieren_zugangsdaten() {
-        let c = Credentials { username: "62600000".into(), password: "a\"b';</script>\\\n`${x}`".into() };
-        let js = login_script(Some(&c));
-        let first = js.lines().nth(1).unwrap();
-        let json = first.trim_start_matches("const NDU_CREDS = ").trim_end_matches(';');
-        let back: serde_json::Value = serde_json::from_str(json).unwrap();
-        assert_eq!(back["password"], c.password);
-        assert_eq!(back["username"], c.username);
-        assert!(login_script(None).starts_with("{\nconst NDU_CREDS = null;\n"));
-        assert!(login_script(None).ends_with("\n}"));
+    fn skripte_sind_dabei() {
+        assert!(LOGIN_JS.contains("load_credentials"));
+        assert!(LOGIN_JS.contains("dsf.ndu.ac.at"));
         assert!(session_script().contains("HomedeWelcome"));
     }
 }
