@@ -8,7 +8,6 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
-use std::time::Instant;
 
 use tauri::menu::{MenuBuilder, MenuEvent, MenuItemBuilder, SubmenuBuilder};
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
@@ -95,14 +94,13 @@ fn on_page_loaded<R: Runtime>(window: &WebviewWindow<R>, url: &Url) {
         let app = window.app_handle();
         let st = state(app);
         let mut login = st.login.lock().unwrap();
-        login.on_page_loaded(page, creds.is_some(), Instant::now())
+        login.on_page_loaded(page, creds.is_some())
     };
     match action {
         Action::Login { autofill } => {
             let fill = if autofill { creds.as_ref() } else { None };
             eval(window, portal::login_script(fill, creds.is_some()));
         }
-        Action::ClickAnmelden => eval(window, portal::welcome_script()),
         Action::CheckSession => eval(window, portal::session_script()),
         Action::Nothing => {}
     }
@@ -354,7 +352,7 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu::Menu
     let item = |id: &str, text: &str, accel: &str| MenuItemBuilder::with_id(id, text).accelerator(accel).build(app);
 
     let portal_menu = SubmenuBuilder::new(app, "Portal")
-        .item(&item("home", "Startseite (neu anmelden)", "CmdOrCtrl+Shift+H")?)
+        .item(&item("home", "Startseite", "CmdOrCtrl+Shift+H")?)
         .item(&item("reload", "Neu laden", "CmdOrCtrl+R")?)
         .item(&item("back", "Zurück", "CmdOrCtrl+[")?)
         .item(&item("forward", "Vorwärts", "CmdOrCtrl+]")?)

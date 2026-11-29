@@ -1,17 +1,12 @@
 //! Wissen über das NDU-Webportal: welche Seite ist welche, welche Skripte laufen wo.
 //! Bewusst ohne Tauri, damit es sich mit `cargo test` prüfen lässt.
 
-use std::time::{Duration, Instant};
 use url::Url;
 
 use crate::credentials::Credentials;
 
-/// Startseite des Webportals (nicht angemeldet). Auf ihr klickt die App „Anmelden“.
+/// Startseite des Webportals (nicht angemeldet). Hier startet die App; „Anmelden“ klickst du selbst.
 pub const WELCOME_URL: &str = "https://webportal.ndu.ac.at/scripts/mgrqispi.dll?APPNAME=CampusNet&PRGNAME=EXTERNALPAGES&ARGUMENTS=-N000000000000001,-N000299,-AHomedeWelcome";
-
-/// Direkter Einstieg in den NDU-Login (OpenID Connect, Client „ClassicWeb“), so wie ihn der
-/// „Anmelden“-Knopf aufruft. Nur Notfall, falls der Knopf auf der Startseite fehlt.
-pub const AUTHORIZE_URL: &str = "https://dsf.ndu.ac.at/IdentityServer/connect/authorize?client_id=ClassicWeb&scope=openid%20DSF%20email&response_mode=query&response_type=code&ui_locales=de&redirect_uri=https%3A%2F%2Fwebportal.ndu.ac.at%2Fscripts%2Fmgrqispi.dll%3FAPPNAME%3DCampusNet%26PRGNAME%3DLOGINCHECK%26ARGUMENTS%3D-N000000000000001%2Cids_mode%26ids_mode%3DY";
 
 /// Sitzungsnummer von CampusNet, solange niemand angemeldet ist.
 const ANONYMOUS_SESSION: &str = "-n000000000000001";
@@ -22,12 +17,8 @@ pub const LOGIN_HOST: &str = "dsf.ndu.ac.at";
 /// So oft füllt die App den Login hintereinander höchstens aus. Danach tippst du selbst
 /// (z. B. weil das gespeicherte Passwort nicht mehr stimmt).
 pub const MAX_AUTOFILL_ATTEMPTS: u32 = 2;
-/// So oft darf die App innerhalb von [`AUTO_LOGIN_WINDOW`] automatisch „Anmelden“ klicken.
-pub const MAX_AUTO_LOGINS: usize = 3;
-pub const AUTO_LOGIN_WINDOW: Duration = Duration::from_secs(90);
 
 const LOGIN_JS: &str = include_str!("../scripts/login.js");
-const WELCOME_JS: &str = include_str!("../scripts/welcome.js");
 const SESSION_JS: &str = include_str!("../scripts/session.js");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,10 +111,6 @@ pub fn login_script(fill: Option<&Credentials>, have_saved: bool) -> String {
     format!("{{\nconst NDU_CREDS = {creds};\nconst NDU_HAVE_SAVED = {have_saved};\n{LOGIN_JS}\n}}")
 }
 
-pub fn welcome_script() -> String {
-    format!("{{\nconst NDU_AUTHORIZE_URL = {};\n{WELCOME_JS}\n}}", js_string(AUTHORIZE_URL))
-}
-
 pub fn session_script() -> String {
     format!("{{\nconst NDU_WELCOME_URL = {};\n{SESSION_JS}\n}}", js_string(WELCOME_URL))
 }
@@ -133,24 +120,21 @@ pub fn session_script() -> String {
 pub struct LoginState {
     /// Wie oft der Login hintereinander automatisch ausgefüllt wurde.
     pub autofill_attempts: u32,
-    /// Du hast dich selbst abgemeldet: Startseite nicht automatisch wieder anmelden.
+    /// Du hast dich selbst abgemeldet: abgelaufene Sitzung nicht automatisch erneuern.
     pub user_logged_out: bool,
-    /// Wann die App zuletzt automatisch „Anmelden“ geklickt hat.
-    pub auto_logins: Vec<Instant>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Action {
     /// Login ausfüllen (mit gespeicherten Daten) bzw. nur zum Merken beobachten (`false`).
     Login { autofill: bool },
-    ClickAnmelden,
     CheckSession,
     Nothing,
 }
 
 impl LoginState {
     /// Entscheidet, was auf einer fertig geladenen Seite passieren soll.
-    pub fn on_page_loaded(&mut self, page: Page, have_credentials: bool, now: Instant) -> Action {
+    pub fn on_page_loaded(&mut self, page: Page, have_credentials: bool) -> Action {
         match page {
             Page::Login => {
                 // Wer auf der Login-Seite steht, will angemeldet werden.
@@ -162,17 +146,8 @@ impl LoginState {
                     Action::Login { autofill: false }
                 }
             }
-            Page::Welcome => {
-                if self.user_logged_out {
-                    return Action::Nothing;
-                }
-                self.auto_logins.retain(|t| now.duration_since(*t) < AUTO_LOGIN_WINDOW);
-                if self.auto_logins.len() >= MAX_AUTO_LOGINS {
-                    return Action::Nothing;
-                }
-                self.auto_logins.push(now);
-                Action::ClickAnmelden
-            }
+            // Startseite: Die App wartet, bis du selbst auf „Anmelden“ klickst.
+            Page::Welcome => Action::Nothing,
             Page::Logout => {
                 self.user_logged_out = true;
                 Action::Nothing
@@ -197,7 +172,7 @@ impl LoginState {
         }
     }
 
-    /// „Startseite“ / „Neu anmelden“ aus dem Menü: alles zurück auf Anfang.
+    /// „Startseite“ aus dem Menü: alles zurück auf Anfang.
     pub fn reset(&mut self) {
         *self = LoginState::default();
     }
@@ -237,24 +212,6 @@ mod tests {
     }
 
     #[test]
-    fn authorize_url_entspricht_dem_echten_login() {
-        // Der ReturnUrl aus dem Screenshot ist .../connect/authorize/callback?<dieselben Parameter>.
-        let a = u(AUTHORIZE_URL);
-        assert_eq!(a.host_str(), Some(LOGIN_HOST));
-        assert_eq!(a.path(), "/IdentityServer/connect/authorize");
-        let get = |k: &str| query_value(&a, k).unwrap();
-        assert_eq!(get("client_id"), "ClassicWeb");
-        assert_eq!(get("scope"), "openid DSF email");
-        assert_eq!(get("response_type"), "code");
-        assert_eq!(get("response_mode"), "query");
-        assert_eq!(
-            get("redirect_uri"),
-            "https://webportal.ndu.ac.at/scripts/mgrqispi.dll?APPNAME=CampusNet&PRGNAME=LOGINCHECK&ARGUMENTS=-N000000000000001,ids_mode&ids_mode=Y"
-        );
-        assert_eq!(classify(&a), Page::Portal);
-    }
-
-    #[test]
     fn erkennt_abmelden() {
         assert_eq!(classify(&u("https://webportal.ndu.ac.at/scripts/mgrqispi.dll?APPNAME=CampusNet&PRGNAME=LOGOUT&ARGUMENTS=-N123,-N000000")), Page::Logout);
         assert_eq!(classify(&u("https://dsf.ndu.ac.at/IdentityServer/connect/endsession?id_token_hint=x")), Page::Logout);
@@ -276,44 +233,37 @@ mod tests {
     #[test]
     fn login_nur_zweimal_automatisch() {
         let mut s = LoginState::default();
-        let t = Instant::now();
-        assert_eq!(s.on_page_loaded(Page::Login, true, t), Action::Login { autofill: true });
-        assert_eq!(s.on_page_loaded(Page::Login, true, t), Action::Login { autofill: true });
+        assert_eq!(s.on_page_loaded(Page::Login, true), Action::Login { autofill: true });
+        assert_eq!(s.on_page_loaded(Page::Login, true), Action::Login { autofill: true });
         // Zweimal hintereinander wieder auf dem Login gelandet: Passwort stimmt wohl nicht mehr.
-        assert_eq!(s.on_page_loaded(Page::Login, true, t), Action::Login { autofill: false });
+        assert_eq!(s.on_page_loaded(Page::Login, true), Action::Login { autofill: false });
         // Erfolgreich im Portal: Zähler zurück.
-        assert_eq!(s.on_page_loaded(Page::Portal, true, t), Action::CheckSession);
-        assert_eq!(s.on_page_loaded(Page::Login, true, t), Action::Login { autofill: true });
+        assert_eq!(s.on_page_loaded(Page::Portal, true), Action::CheckSession);
+        assert_eq!(s.on_page_loaded(Page::Login, true), Action::Login { autofill: true });
     }
 
     #[test]
     fn ohne_gespeicherte_daten_nur_merken() {
         let mut s = LoginState::default();
-        assert_eq!(s.on_page_loaded(Page::Login, false, Instant::now()), Action::Login { autofill: false });
+        assert_eq!(s.on_page_loaded(Page::Login, false), Action::Login { autofill: false });
     }
 
     #[test]
-    fn nach_abmelden_keine_automatische_anmeldung() {
+    fn startseite_wartet_auf_dich() {
+        // Beim Start (und nach einer abgelaufenen Sitzung) klickt die App nicht selbst „Anmelden“.
         let mut s = LoginState::default();
-        let t = Instant::now();
+        assert_eq!(s.on_page_loaded(Page::Welcome, true), Action::Nothing);
+        assert_eq!(s.on_page_loaded(Page::Welcome, false), Action::Nothing);
+    }
+
+    #[test]
+    fn nach_abmelden_keine_sitzungspruefung() {
+        let mut s = LoginState::default();
         s.on_navigation(classify(&u("https://webportal.ndu.ac.at/scripts/mgrqispi.dll?APPNAME=CampusNet&PRGNAME=LOGOUT&ARGUMENTS=-N1")));
-        assert_eq!(s.on_page_loaded(Page::Welcome, true, t), Action::Nothing);
-        assert_eq!(s.on_page_loaded(Page::Portal, true, t), Action::Nothing);
-        // Selbst auf „Anmelden“ geklickt: dann wieder automatisch ausfüllen.
-        assert_eq!(s.on_page_loaded(Page::Login, true, t), Action::Login { autofill: true });
-        assert_eq!(s.on_page_loaded(Page::Welcome, true, t), Action::ClickAnmelden);
-    }
-
-    #[test]
-    fn keine_endlosschleife_auf_der_startseite() {
-        let mut s = LoginState::default();
-        let t = Instant::now();
-        for _ in 0..MAX_AUTO_LOGINS {
-            assert_eq!(s.on_page_loaded(Page::Welcome, true, t), Action::ClickAnmelden);
-        }
-        assert_eq!(s.on_page_loaded(Page::Welcome, true, t), Action::Nothing);
-        // Später darf es wieder.
-        assert_eq!(s.on_page_loaded(Page::Welcome, true, t + AUTO_LOGIN_WINDOW + Duration::from_secs(1)), Action::ClickAnmelden);
+        assert_eq!(s.on_page_loaded(Page::Portal, true), Action::Nothing);
+        // Selbst auf „Anmelden“ geklickt: dann wieder ausfüllen und Sitzung prüfen.
+        assert_eq!(s.on_page_loaded(Page::Login, true), Action::Login { autofill: true });
+        assert_eq!(s.on_page_loaded(Page::Portal, true), Action::CheckSession);
     }
 
     #[test]
@@ -328,7 +278,6 @@ mod tests {
         assert!(js.contains("const NDU_HAVE_SAVED = true;"));
         assert!(login_script(None, false).starts_with("{\nconst NDU_CREDS = null;\nconst NDU_HAVE_SAVED = false;\n"));
         assert!(login_script(None, false).ends_with("\n}"));
-        assert!(welcome_script().contains("connect/authorize"));
         assert!(session_script().contains("HomedeWelcome"));
     }
 }

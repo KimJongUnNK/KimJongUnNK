@@ -146,12 +146,22 @@ def main():
         sys.exit(f"App fehlt: {APP} – erst `cargo build` in src-tauri.")
     crt, key = setup_tls_and_hosts()
     try:
+        print("0) Start: App bleibt auf der Startseite, bis du „Anmelden“ klickst")
+        r = Run("start_startseite", crt, key, creds=(USER, PASS), mock_env={"MOCK_USER_CLICKS": "0"})
+        try:
+            r.check(wait_for(r.log, lambda n: "welcome" in n, 30), "öffnet die Startseite")
+            time.sleep(6)
+            n = names(r.log)
+            r.check(n == ["server_started", "welcome"], f"klickt nicht selbst „Anmelden“ ({n})")
+        finally:
+            r.stop()
+
         print("1) Erster Start: du tippst selbst, die App merkt sich die Daten")
         r = Run("erster_start", crt, key, creds=None, mock_env={"MOCK_SIMULATE_USER": "1"})
         try:
             r.check(wait_for(r.log, lambda n: "portal_home" in n), "landet nach dem Login im Portal")
             n = names(r.log)
-            r.check(n[:3] == ["server_started", "welcome", "login_page"], f"Startseite -> „Anmelden“ automatisch geklickt -> Login ({n[:4]})")
+            r.check(n[:3] == ["server_started", "welcome", "login_page"], f"Startseite -> du klickst „Anmelden“ -> Login ({n[:4]})")
             posts = login_posts(r.log)
             r.check(len(posts) == 1 and posts[0]["ok"], "genau ein Login, von dir getippt")
             time.sleep(1)
@@ -175,7 +185,7 @@ def main():
         finally:
             r.stop()
 
-        print("2) Jeder weitere Start: komplett automatisch")
+        print("2) Jeder weitere Start: Klick auf „Anmelden“, Rest automatisch")
         r = Run("auto_login", crt, key, creds=(USER, PASS))
         try:
             r.check(wait_for(r.log, lambda n: "portal_home" in n, 30), "landet ohne Zutun im Portal")
@@ -208,8 +218,8 @@ def main():
         finally:
             r.stop()
 
-        print("4) Sitzung abgelaufen: App meldet dich neu an")
-        r = Run("sitzung_abgelaufen", crt, key, creds=(USER, PASS), mock_env={"MOCK_EXPIRE_ONCE": "1"})
+        print("4) Sitzung abgelaufen: App geht zur Startseite, ein Klick auf „Anmelden“ reicht")
+        r = Run("sitzung_abgelaufen", crt, key, creds=(USER, PASS), mock_env={"MOCK_EXPIRE_ONCE": "1", "MOCK_USER_CLICKS": "2"})
         try:
             r.check(wait_for(r.log, lambda n: "portal_home" in n, 40), "landet nach „Sitzung abgelaufen“ wieder im Portal")
             n = names(r.log)

@@ -30,6 +30,8 @@ EXPIRE_ONCE = {"left": os.environ.get("MOCK_EXPIRE_ONCE") == "1"}
 LOGOUT_AFTER_HOME = os.environ.get("MOCK_LOGOUT_AFTER_HOME") == "1"
 # Nach dem Login auf die Willkommensseite MIT Sitzung (statt MLSSTART), wie manche CampusNet-Installationen.
 HOME_IS_WELCOME = os.environ.get("MOCK_HOME_IS_WELCOME") == "1"
+# So oft klickt ein simulierter Mensch auf der Startseite selbst „Anmelden“ (die App tut das nicht).
+USER_CLICKS = {"left": int(os.environ.get("MOCK_USER_CLICKS", "1"))}
 
 PORTAL = "https://webportal.ndu.ac.at"
 IDP = "https://dsf.ndu.ac.at"
@@ -142,7 +144,11 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, portal_page("Willkommen", "<h1>Willkommen im Webportal, Test Student!</h1>"))
             if u.path == "/" or prg == "EXTERNALPAGES":
                 log("welcome")
-                return self.send(200, WELCOME)
+                page = WELCOME
+                if USER_CLICKS["left"] > 0:
+                    USER_CLICKS["left"] -= 1
+                    page = page.replace("</body>", "<script>setTimeout(() => document.querySelector('a.link_button').click(), 1000);</script></body>")
+                return self.send(200, page)
             if prg == "LOGINCHECK":
                 if q.get("code") != "code-ok":
                     return self.send(400, "kein code")
