@@ -81,7 +81,8 @@ def login_page(return_url, error=False, username=""):
 }}, 1500);</script>"""
     if PANEL_SAVE:
         simulate += f"""<script>(function wait() {{
-  const p = document.getElementById('ndu-portal-panel');
+  const h = document.getElementById('ndu-portal-host');
+  const p = h && h.shadowRoot && h.shadowRoot.getElementById('ndu-portal-panel');
   if (!p) return setTimeout(wait, 200);
   p.querySelector('#ndu-portal-user').value = {json.dumps(USER)};
   p.querySelector('#ndu-portal-pass').value = {json.dumps(PASS)};

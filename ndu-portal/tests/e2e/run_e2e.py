@@ -78,7 +78,7 @@ def wait_for(log, pred, timeout=40):
 class Run:
     """Ein Szenario: eigener Server, eigene App mit frischem Profil."""
 
-    def __init__(self, name, crt, key, creds=None, mock_env=None, profile=None):
+    def __init__(self, name, crt, key, creds=None, mock_env=None, profile=None, settings=None):
         self.name = name
         self.dir = WORK / name
         self.dir.mkdir()
@@ -88,6 +88,10 @@ class Run:
             self.creds.write_text(json.dumps({"username": creds[0], "password": creds[1]}))
         self.profile = profile or (self.dir / "profile")
         self.profile.mkdir(exist_ok=True)
+        if settings is not None:
+            conf = self.profile / "config" / "dev.kimjongunnk.nduportal"
+            conf.mkdir(parents=True, exist_ok=True)
+            (conf / "settings.json").write_text(json.dumps(settings))
         env = {**os.environ, **(mock_env or {}), "MOCK_USER": USER, "MOCK_PASS": PASS}
         self.server = subprocess.Popen([sys.executable, "-I", str(MOCK), str(crt), str(key), str(self.log)], env=env)
         if not wait_for(self.log, lambda n: "server_started" in n, 10):
@@ -215,6 +219,15 @@ def main():
             n = names(r.log)
             r.check(n.count("portal_home") == 1 and n.count("welcome") == 1 and n.count("authorize_silent") == 0,
                     f"keine Schleife: klickt nicht erneut „Anmelden“ ({n})")
+        finally:
+            r.stop()
+
+        print("3) „Ohne App-Zusätze“: Login klappt ohne jedes App-Skript")
+        r = Run("ohne_zusaetze", crt, key, creds=None, mock_env={"MOCK_SIMULATE_USER": "1"}, settings={"plain": True})
+        try:
+            r.check(wait_for(r.log, lambda n: "portal_home" in n, 30), "selbst getippter Login landet im Portal")
+            time.sleep(1)
+            r.check(not r.creds.exists(), "keine App-Skripte aktiv (nichts gemerkt)")
         finally:
             r.stop()
 

@@ -100,11 +100,19 @@
         #ndu-portal-panel .warn { color: #111; }
       }
       #ndu-portal-panel.below { position: static; width: auto; margin: 16px 0; }`;
-    (document.head || document.documentElement).appendChild(style);
+    // Der Kasten lebt in einem abgeschotteten Bereich (Shadow DOM): Die NDU-Seite und ihre
+    // Skripte sehen seine Felder nicht (z. B. beim Absenden nach Passwort-Feldern suchen),
+    // und die Seiten-Styles wirken nicht hinein.
+    const host = document.createElement("ndu-portal-kasten");
+    host.id = "ndu-portal-host";
+    host.setAttribute("data-ndu-dark-skip", "");
+    const shadow = host.attachShadow({ mode: "open" });
+    style.textContent = ":host { all: initial; display: block; }\n" + style.textContent;
+    shadow.appendChild(style);
 
     const panel = document.createElement("section");
     panel.id = "ndu-portal-panel";
-    panel.setAttribute("data-ndu-dark-skip", ""); // eigene dunkle Farben (oben) + Umriss der Box
+    shadow.appendChild(panel);
     panel.setAttribute("aria-label", "NDU Portal – Zugangsdaten");
     panel.innerHTML = `
       <div class="head">Zugangsdaten</div>
@@ -247,7 +255,7 @@
         panel.classList.remove("below");
         panel.style.top = `${window.scrollY + 190}px`;
         panel.style.left = `${Math.max(16, document.documentElement.clientWidth - WIDTH - 24)}px`;
-        if (!panel.isConnected) document.body.appendChild(panel);
+        if (!host.isConnected) document.body.appendChild(host);
         return;
       }
       const r = box.getBoundingClientRect();
@@ -257,13 +265,13 @@
         panel.style.minHeight = box !== form ? `${r.height}px` : "";
         panel.style.top = `${r.top + window.scrollY}px`;
         panel.style.left = `${r.right + window.scrollX + GAP}px`;
-        if (panel.parentElement !== document.body) document.body.appendChild(panel);
+        if (host.parentElement !== document.body) document.body.appendChild(host);
       } else {
         panel.classList.add("below");
         panel.style.minHeight = "";
         panel.style.top = "";
         panel.style.left = "";
-        if (panel.previousElementSibling !== box) box.insertAdjacentElement("afterend", panel);
+        if (host.previousElementSibling !== box) box.insertAdjacentElement("afterend", host);
       }
     };
     place();

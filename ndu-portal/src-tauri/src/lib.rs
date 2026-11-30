@@ -174,7 +174,11 @@ fn build_window<R: Runtime>(app: &AppHandle<R>, label: &str, url: Url) -> tauri:
     let popup_app = app.clone();
 
     let mut builder = WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
-        .title(format!("NDU Portal {}", app.package_info().version))
+        .title(format!(
+            "NDU Portal {}{}",
+            app.package_info().version,
+            if settings::load(&settings_path(app)).plain { " – ohne App-Zusätze" } else { "" }
+        ))
         .inner_size(1280.0, 860.0)
         .min_inner_size(760.0, 520.0)
         // Sonst fängt Tauri Drag & Drop ab, und Datei-Uploads per Ziehen gehen nicht.
@@ -205,9 +209,13 @@ fn build_window<R: Runtime>(app: &AppHandle<R>, label: &str, url: Url) -> tauri:
                 NewWindowResponse::Deny
             }
         })
-        .on_download(on_download)
-        .initialization_script(portal::DARK_JS)
-        .initialization_script(portal::LOGIN_JS);
+        .on_download(on_download);
+
+    // „Ohne App-Zusätze“ (Portal-Menü): keine eigenen Skripte in den NDU-Seiten – wie ein Browser.
+    let plain = settings::load(&settings_path(app)).plain;
+    if !plain {
+        builder = builder.initialization_script(portal::DARK_JS).initialization_script(portal::LOGIN_JS);
+    }
 
     if is_main {
         builder = builder.on_page_load(|window, payload| {
@@ -361,6 +369,17 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
             }
         }
         "forget" => forget_login(app),
+        "plain" => {
+            let path = settings_path(app);
+            let mut s = settings::load(&path);
+            s.plain = !s.plain;
+            if let Err(e) = settings::save(&path, &s) {
+                eprintln!("Einstellung ließ sich nicht speichern: {e}");
+                return;
+            }
+            // Skripte hängen am Fenster: Neustart, damit es sofort gilt.
+            app.restart();
+        }
         "update" => check_for_updates(app, true),
         "zoom_in" => set_zoom(app, 1),
         "zoom_out" => set_zoom(app, -1),
@@ -412,6 +431,11 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu::Menu
         .item(&item("browser", "Im Browser öffnen", "CmdOrCtrl+Shift+O")?)
         .separator()
         .item(&MenuItemBuilder::with_id("update", "Nach Updates suchen …").build(app)?)
+        .item(
+            &CheckMenuItemBuilder::with_id("plain", "Ohne App-Zusätze (zum Testen, startet neu)")
+                .checked(settings::load(&settings_path(app)).plain)
+                .build(app)?,
+        )
         .separator()
         .item(&MenuItemBuilder::with_id("forget", "Abmelden und Zugangsdaten vergessen").build(app)?)
         .build()?;
