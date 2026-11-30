@@ -41,6 +41,9 @@ impl Appearance {
 pub struct Settings {
     #[serde(default)]
     pub appearance: Appearance,
+    /// „Ohne App-Zusätze“: NDU-Seiten ganz ohne Kasten und Dunkelmodus (zum Testen).
+    #[serde(default)]
+    pub plain: bool,
 }
 
 /// Fehlende oder kaputte Datei → Standard (wie System).
@@ -68,8 +71,12 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ndu-settings-{}", std::process::id()));
         let path = dir.join("settings.json");
         assert_eq!(load(&path), Settings::default());
-        save(&path, &Settings { appearance: Appearance::Dark }).unwrap();
+        save(&path, &Settings { appearance: Appearance::Dark, plain: true }).unwrap();
         assert_eq!(load(&path).appearance, Appearance::Dark);
+        assert!(load(&path).plain);
+        // Alte Datei ohne „plain“ → aus.
+        std::fs::write(&path, r#"{"appearance":"light"}"#).unwrap();
+        assert!(!load(&path).plain);
         std::fs::write(&path, "kaputt").unwrap();
         assert_eq!(load(&path).appearance, Appearance::System);
         let _ = std::fs::remove_dir_all(dir);
