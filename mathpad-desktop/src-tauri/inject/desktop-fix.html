@@ -1,0 +1,120 @@
+<!-- MP-EDGE-FIT-START -->
+<style>
+  #stage { padding: 0 !important; overflow: auto !important; }
+  #device { border-radius: 0 !important; box-shadow: none !important; margin: 0 !important; }
+</style>
+<script>
+(function () {
+  function syncEdges(snapRight) {
+    const st = document.getElementById('stage'), dev = document.getElementById('device'), tb = document.querySelector('.titlebar');
+    if (!st || !dev || !window.MP || !MP.App || MP.App.zoom) return;
+    const W = dev.offsetWidth, H = dev.offsetHeight;
+    if (!W || !H) return;
+    const targetW = W * MP.App.scale;
+    if (!snapRight && Math.abs(st.clientWidth - targetW) <= 2) return;
+    if (window.__TAURI_INTERNALS__) {
+      window.__TAURI_INTERNALS__.invoke('fit_edges', {
+        devW: W,
+        devH: H,
+        titleH: tb ? tb.offsetHeight : 38,
+        snapRight: !!snapRight
+      }).catch(function () {});
+    }
+  }
+  window.addEventListener('load', function () {
+    setTimeout(function () {
+      const A = window.MP && MP.App;
+      if (!A) return;
+      A.fit = function () {
+        const st = document.getElementById('stage'), fit = document.getElementById('fit'), dev = document.getElementById('device');
+        if (!st || !fit || !dev) return;
+        const W = dev.offsetWidth, H = dev.offsetHeight;
+        if (!W || !H) return;
+        const aw = st.clientWidth || window.innerWidth, ah = st.clientHeight || window.innerHeight;
+        const fitS = Math.max(0.3, Math.min(aw / W, ah / H, 2.5));
+        const s = A.zoom ? A.zoom : fitS;
+        A.scale = s;
+        dev.style.transform = 'scale(' + s + ')';
+        fit.style.width = (W * s) + 'px';
+        fit.style.height = (H * s) + 'px';
+        const zv = document.getElementById('zoom-val');
+        if (zv) zv.textContent = A.zoom ? Math.round(s * 100) + ' %' : 'Fit';
+        if (A.cur && A.cur.layout) A.cur.layout();
+        if (A.cur && A.cur.onScale) A.cur.onScale();
+      };
+      const origRot = A.rotate.bind(A);
+      A.rotate = function (anim) {
+        origRot(anim);
+        requestAnimationFrame(function () { A.fit(); syncEdges(false); });
+      };
+      let t = 0;
+      window.addEventListener('resize', function () {
+        A.fit();
+        clearTimeout(t);
+        t = setTimeout(function () { syncEdges(false); }, 160);
+      });
+      A.fit();
+      syncEdges(true);
+    }, 0);
+  });
+})();
+</script>
+<!-- MP-EDGE-FIT-END -->
+<!-- MP-CARET-FIX-START -->
+<script>
+(function () {
+  var deadAt = 0;
+  var acc = { 'â': 'a', 'ê': 'e', 'î': 'i', 'ô': 'o', 'û': 'u', 'Â': 'A', 'Ê': 'E', 'Î': 'I', 'Ô': 'O', 'Û': 'U' };
+  function sendChar(c) {
+    if (!window.MP || !MP.App) return;
+    var A = MP.App;
+    if (A.dialogOpen && A.dialogOpen()) { A.insert(A.A.ch(c)); return; }
+    if (A.closeMenus) A.closeMenus();
+    var ed = A.cur && A.cur.editor && A.cur.editor();
+    if (ed && !(A.cur.insert && A.cur.insert(A.A.ch(c)))) {
+      ed.ch(c, true);
+      if (A.save) A.save();
+    } else if (!ed) {
+      A.insert(A.A.ch(c));
+    }
+    if (c === '^') {
+      var k = document.querySelector('[data-k="^"]');
+      if (k) { k.classList.add('down'); setTimeout(function () { k.classList.remove('down'); }, 110); }
+    }
+  }
+  document.addEventListener('keydown', function (e) {
+    var t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    // Windows meldet die ^-Taste als Backquote. WebKit auf dem Mac vertauscht bei ISO-Tastaturen
+    // (deutsches Layout) Backquote und IntlBackslash, deshalb zählen beide.
+    if (e.key === 'Dead' && (e.code === 'Backquote' || e.code === 'IntlBackslash') && !e.shiftKey) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      var now = Date.now();
+      if (now - deadAt < 600) { deadAt = 0; return; }
+      deadAt = now;
+      sendChar('^');
+      return;
+    }
+    if (deadAt && Date.now() - deadAt < 2000) {
+      var age = Date.now() - deadAt;
+      deadAt = 0;
+      if (e.key === ' ' && age < 800) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+      if (acc[e.key]) { e.preventDefault(); e.stopImmediatePropagation(); sendChar(acc[e.key]); }
+    }
+  }, true);
+  document.addEventListener('compositionend', function (e) {
+    var t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) return;
+    var d = e.data || '';
+    if (!d) return;
+    if (deadAt && Date.now() - deadAt < 2000) { deadAt = 0; d = d.replace(/^\^+/, ''); }
+    for (var i = 0; i < d.length; i++) {
+      var ch = acc[d[i]] || d[i];
+      if (ch !== ' ') sendChar(ch);
+    }
+  }, true);
+})();
+</script>
+<!-- MP-CARET-FIX-END -->

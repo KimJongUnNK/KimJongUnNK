@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>MathPad II</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; color: #eee; font: 14px system-ui, sans-serif; }
+  .titlebar { height: 38px; display: flex; align-items: center; padding: 0 12px; }
+  #stage { position: absolute; inset: 38px 0 0 0; display: flex; justify-content: center; }
+  #device { width: 360px; height: 680px; transform-origin: 0 0; background: #222; }
+</style>
+</head>
+<body>
+<!-- Testgerüst: enthält jede Stelle, an der html_patch.rs ansetzt. Nicht der echte Rechner. -->
+<div class="titlebar">MathPad II (Test)</div>
+<div id="stage"><div id="fit"><div id="device"><span id="zoom-val">Fit</span><pre id="out"></pre></div></div></div>
+<script>
+(function () {
+  const MP = window.MP = {};
+  const C = { walk() {}, substitute(a) { return a; } };
+  const NUM = { compile() { return () => 0; } };
+  function ME(m) { return new Error(m); }
+  function red(n) { return n; }
+  function simp(n) { return n; }
+  const App = MP.App = { env: {}, zoom: 0, kb: false, kbTab: 0, scale: 1, cur: null, A: { ch: c => ({ t: 'ch', v: c }) },
+    fit() {}, rotate() {}, insert() {}, closeMenus() {}, save() {} };
+  function saveNow() { localStorage.setItem('mp', JSON.stringify({ zoom: App.zoom, kbTab: App.kbTab, x: 1 })); }
+  function scheduleSave() { setTimeout(saveNow, 300); }
+  const saved = JSON.parse(localStorage.getItem('mp') || '{}');
+  App.zoom = +saved.zoom || 0;
+
+  function evalFull(n, ctx) { return simp(red(n, ctx), ctx); }
+  function evaluate(input, env) {
+    if (input.type === 'store') {
+      return input;
+    }
+    return evalFull(input, { env });
+  }
+  function numericVars() {
+    const out = {};
+    return out;
+  }
+  MP.numericVars = numericVars;
+
+  const Home = {
+    entries: [], editIdx: 0, ed: { isEmpty() { return true; }, nm() {} },
+    key(k) {
+      if (k === 'ESC') return true;
+      return false;
+    },
+    open(work) {
+      work.appendChild(this.win);
+      this.renderAll(true);
+    },
+    renderAll(scroll) {
+      const sc = this.scroll;
+      if (!sc) return;
+      sc.textContent = '';
+      if (scroll !== false) this.scrollToEdit();
+    },
+    scrollToEdit() {
+      if (!this.edEl || !this.scroll) return;
+      this.edEl.scrollIntoView();
+    },
+    onResize() {
+      if (App.cur && App.cur.onScale) App.cur.onScale();
+    }
+  };
+  MP.Home = Home;
+  window.addEventListener('pagehide', saveNow);
+  document.getElementById('out').textContent = typeof evaluate + ' ' + typeof scheduleSave + ' ' + typeof NUM + typeof C + typeof ME;
+})();
+</script>
+</body>
+</html>

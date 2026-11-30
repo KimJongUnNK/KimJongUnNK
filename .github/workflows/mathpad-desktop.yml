@@ -1,0 +1,183 @@
+# MathPad II: testet die Rust-Hülle und baut die App für macOS (Apple Silicon + Intel) und Windows.
+#
+# Liegt mathpad-desktop/src/MathPad-II.html im Repo, landen die Downloads auf main im Release
+# "mathpad-desktop". Fehlt sie, wird mit dem Testgerüst gebaut (beweist, dass Mac und Windows
+# bauen), aber nichts veröffentlicht.
+name: mathpad-desktop
+
+on:
+  push:
+    branches: [main]
+    paths: ["mathpad-desktop/**", ".github/workflows/mathpad-desktop.yml"]
+  pull_request:
+    paths: ["mathpad-desktop/**", ".github/workflows/mathpad-desktop.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mathpad-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  TAURI_CLI: "@tauri-apps/cli@2.12.4"
+  TAG: mathpad-desktop
+  VERSION: "2.0.${{ github.run_number }}"
+
+jobs:
+  test:
+    name: Tests (Patches, Fenster, Start unter Xvfb)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      html: ${{ steps.html.outputs.html }}
+    defaults:
+      run:
+        working-directory: mathpad-desktop
+    env:
+      MATHPAD_HTML: ${{ github.workspace }}/mathpad-desktop/src-tauri/tests/fixtures/mini.html
+    steps:
+      - uses: actions/checkout@v4
+      - id: html
+        name: Echte MathPad-II.html vorhanden?
+        run: |
+          if [ -f src/MathPad-II.html ] || [ -f src/index.html ]; then
+            echo "html=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "html=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=MathPad-II.html fehlt::mathpad-desktop/src/MathPad-II.html fehlt. Gebaut wird mit dem Testgerüst, veröffentlicht wird nichts."
+          fi
+      - name: Pakete für WebKitGTK
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev \
+            libsoup-3.0-dev xvfb xauth
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: mathpad-desktop/src-tauri
+      - name: Rust-Tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+      - name: Clippy
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+      - name: Echte HTML lässt sich patchen
+        if: steps.html.outputs.html == 'true'
+        run: MATHPAD_HTML= cargo build --manifest-path src-tauri/Cargo.toml
+      - name: App startet, Fenster passt sich an
+        run: |
+          set -euo pipefail
+          cargo build --manifest-path src-tauri/Cargo.toml
+          export HOME="$RUNNER_TEMP/home" XDG_CONFIG_HOME="$RUNNER_TEMP/home/.config"
+          mkdir -p "$HOME"
+          xvfb-run -a -s "-screen 0 1920x1080x24" bash -c '
+            src-tauri/target/debug/mathpad-ii & P=$!
+            sleep 12
+            kill -0 $P
+            kill $P'
+          cfg="$XDG_CONFIG_HOME/MathPadII/window.cfg"
+          cat "$cfg"; echo
+          # Rechter Rand: x + Breite = 1920 (fit_edges wurde von der Oberfläche per IPC aufgerufen)
+          awk -F, '{ if ($1 + $3 < 1919 || $1 + $3 > 1921) { print "Fenster nicht am rechten Rand"; exit 1 } }' "$cfg"
+
+  build:
+    name: Bauen ${{ matrix.name }}
+    needs: test
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            name: macOS
+            args: --target universal-apple-darwin --bundles app,dmg
+          - os: windows-latest
+            name: Windows
+            args: --bundles nsis
+    defaults:
+      run:
+        shell: bash
+        working-directory: mathpad-desktop
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+      HAS_HTML: ${{ needs.test.outputs.html }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Rust
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          if [ "$RUNNER_OS" = macOS ]; then rustup target add aarch64-apple-darwin x86_64-apple-darwin; fi
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: mathpad-desktop/src-tauri
+          key: ${{ matrix.name }}
+      - name: Ohne echte HTML mit Testgerüst bauen
+        if: env.HAS_HTML != 'true'
+        run: echo "MATHPAD_HTML=$GITHUB_WORKSPACE/mathpad-desktop/src-tauri/tests/fixtures/mini.html" >> "$GITHUB_ENV"
+      - name: Bauen
+        working-directory: mathpad-desktop/src-tauri
+        run: npx --yes "$TAURI_CLI" build ${{ matrix.args }} --config "{\"version\":\"$VERSION\"}"
+      - name: Paket (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          B=src-tauri/target/universal-apple-darwin/release/bundle
+          A="$B/macos/MathPad II.app"
+          codesign --verify --deep --strict --verbose=2 "$A"
+          lipo -archs "$A/Contents/MacOS/mathpad-ii" | tee /dev/stderr | grep -q "x86_64 arm64"
+          "$A/Contents/MacOS/mathpad-ii" --version | tee /dev/stderr | grep -qx "MathPad II $VERSION"
+          # Kurz echt starten: darf nicht abstürzen.
+          "$A/Contents/MacOS/mathpad-ii" & P=$!
+          sleep 10
+          kill -0 $P
+          kill $P
+          cat "$HOME/Library/Application Support/MathPadII/window.cfg" && echo || true
+          mkdir -p out
+          cp "$B"/dmg/*.dmg out/MathPad-II-macOS.dmg
+          (cd "$B/macos" && ditto -c -k --keepParent "MathPad II.app" "$GITHUB_WORKSPACE/mathpad-desktop/out/MathPad-II-macOS.zip")
+          ls -la out
+      - name: Paket (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          set -euo pipefail
+          src-tauri/target/release/mathpad-ii.exe --version
+          mkdir -p out
+          cp src-tauri/target/release/bundle/nsis/*-setup.exe out/MathPad-II-Windows-Setup.exe
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        if: env.HAS_HTML == 'true'
+        with:
+          name: mathpad-desktop-${{ matrix.name }}
+          path: mathpad-desktop/out/*
+
+  release:
+    name: Release aktualisieren
+    needs: [test, build]
+    if: needs.test.outputs.html == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dl
+          merge-multiple: true
+      - name: Downloads austauschen
+        run: |
+          set -euo pipefail
+          for f in MathPad-II-macOS.dmg MathPad-II-macOS.zip MathPad-II-Windows-Setup.exe; do
+            test -f "dl/$f" || { echo "::error::$f fehlt"; exit 1; }
+          done
+          { cat mathpad-desktop/RELEASE.md; echo; echo "**Version $VERSION**, gebaut am $(date -u +%d.%m.%Y)."; } > notes.md
+          title="MathPad II $VERSION – CAS-Grafikrechner für Mac und Windows"
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "$title" --notes-file notes.md --latest=false
+          fi
+          gh release upload "$TAG" dl/* --clobber
+          gh release edit "$TAG" --title "$title" --notes-file notes.md
